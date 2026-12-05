@@ -22,6 +22,8 @@ function useRoute() {
   return r
 }
 const go = (id) => { location.hash = `/n/${id}` }
+// Opens the quick view (what it needs / what it is for) without leaving the page.
+const peek = (id) => dispatchEvent(new CustomEvent('gk-peek', { detail: id }))
 const useWide = () => {
   const q = '(min-width: 900px)'
   const [w, setW] = useState(() => matchMedia(q).matches)
@@ -38,7 +40,7 @@ function Chip({ data, id, lang, qty, note }) {
   const n = data.byId.get(id)
   if (!n) return null
   return (
-    <a className="chip" href={`#/n/${id}`} style={{ '--c': TYPES[n.type].color }} title={subName(n, lang) || ''}>
+    <a className="chip" href={`#/n/${id}`} style={{ '--c': TYPES[n.type].color }} title={subName(n, lang) || ''} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); peek(id) }}>
       <Icon n={n} />
       <span>{qty ? <b>{qty}× </b> : null}{nameOf(n, lang)}{note ? <small> {note}</small> : null}</span>
     </a>
@@ -93,14 +95,14 @@ function Search({ data, lang, big }) {
 }
 
 // Recipes grouped by workstation, so Furnace I/II/III variants read as one block each.
-function Recipes({ data, list, lang }) {
+function Recipes({ data, list, lang, rows }) {
   const t = T[lang]
   const [all, setAll] = useState(false)
   if (!list?.length) return null
   const groups = new Map()
-  for (const r of list) { const k = r.station || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r) }
+  for (const r of (rows && !all ? list.slice(0, rows) : list)) { const k = r.station || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r) }
   const entries = [...groups]
-  const shown = all ? entries : entries.slice(0, 3)
+  const shown = all || rows ? entries : entries.slice(0, 3)
   return (
     <>
       <ul className="recipes">
@@ -116,30 +118,102 @@ function Recipes({ data, list, lang }) {
           </li>
         ))}
       </ul>
-      {entries.length > 3 && <button className="more" onClick={() => setAll(!all)}>{all ? t.less : `${t.more} (${entries.length - 3})`}</button>}
+      {rows ? (list.length > rows && <button className="more" onClick={() => setAll(!all)}>{all ? t.less : `${t.more} (${list.length - rows} cách khác)`}</button>)
+        : (entries.length > 3 && <button className="more" onClick={() => setAll(!all)}>{all ? t.less : `${t.more} (${entries.length - 3})`}</button>)}
     </>
   )
 }
 
-function ChipGroup({ data, members, lang, qtyOut }) {
+function ChipGroup({ data, members, lang, qtyOut, cap = 14 }) {
   const [all, setAll] = useState(false)
   const list = [...members]
-  const shown = all ? list : list.slice(0, 14)
+  const shown = all ? list : list.slice(0, cap)
   return (
     <>
       <div className="chips">{shown.map(([id, e]) => <Chip key={id} data={data} id={id} lang={lang} qty={qtyOut ? e.qty : null} />)}</div>
-      {list.length > 14 && <button className="more" onClick={() => setAll(!all)}>{all ? T[lang].less : `${T[lang].more} (${list.length - 14})`}</button>}
+      {list.length > cap && <button className="more" onClick={() => setAll(!all)}>{all ? T[lang].less : `${T[lang].more} (${list.length - cap})`}</button>}
     </>
   )
 }
 
-const ORDER = ['in:unlocks', 'in:prereq', 'out:crafted_at', 'out:prereq', 'out:unlocks', 'out:ingredient', 'in:sells', 'in:buys', 'out:sells', 'out:buys', 'out:located_in', 'in:located_in', 'out:exit', 'in:exit']
-function Detail({ data, n, lang }) {
+// "Cần gì để có" vs "Dùng để làm gì": the two questions people click an item for.
+const NEED_KEYS = ['in:prereq', 'in:unlocks', 'in:sells']
+const USE_KEYS = ['out:ingredient', 'out:crafted_at', 'out:unlocks', 'out:prereq', 'in:buys', 'out:sells', 'out:buys', 'in:located_in']
+const USE_LABEL = { 'out:ingredient': 'Nguyên liệu để làm', 'in:buys': 'Bán được cho' }
+function NeedsUses({ data, n, lang, compact }) {
   const t = T[lang]
   const groups = neighbours(data, n.id)
-  const recipes = (data.recipesOf.get(n.id) || []).filter((r) => !r.build)
-  const build = (data.recipesOf.get(n.id) || []).filter((r) => r.build)
-  const keys = [...groups.keys()].filter((k) => k !== 'in:ingredient' && k !== 'in:crafted_at').sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))
+  const all = data.recipesOf.get(n.id) || []
+  const recipes = all.filter((r) => !r.build), build = all.filter((r) => r.build)
+  const needs = NEED_KEYS.filter((k) => groups.has(k))
+  const uses = USE_KEYS.filter((k) => groups.has(k))
+  const other = [...groups.keys()].filter((k) => k !== 'in:ingredient' && k !== 'in:crafted_at' && !NEED_KEYS.includes(k) && !USE_KEYS.includes(k))
+  const hasNeed = recipes.length || build.length || needs.length || (n.type === 'tech' && n.techpoints && Object.keys(n.techpoints).length)
+  const grp = (k, label) => (
+    <div className="sub" key={k}>
+      <h3>{label || SLOT_LABEL[k] || k} <span className="count">{groups.get(k).size}</span></h3>
+      <ChipGroup data={data} members={groups.get(k)} lang={lang} qtyOut={k === 'out:ingredient'} cap={compact ? 10 : 14} />
+    </div>
+  )
+  return (
+    <>
+      <section className="big need">
+        <h2><span className="ico">⚒</span> {lang === 'vi' ? 'Cần gì để có' : 'How to get it'}</h2>
+        {n.type === 'tech' && n.techpoints && Object.keys(n.techpoints).length > 0 && <div className="sub"><h3>Điểm nghiên cứu cần</h3><div>{pts(n.techpoints)}</div></div>}
+        {build.length > 0 && <div className="sub"><h3>Chi phí xây dựng</h3><Recipes data={data} list={build} lang={lang} /></div>}
+        {recipes.length > 0 && <div className="sub"><h3>{t.how} <span className="count">{recipes.length}</span></h3><Recipes data={data} list={recipes} lang={lang} rows={compact ? 3 : 0} /></div>}
+        {needs.map((k) => grp(k))}
+        {!recipes.length && n.type === 'item' && n.raw && <p className="note">Nguyên liệu thô: thu thập, khai thác hoặc trồng, không chế tạo.</p>}
+        {!hasNeed && !(n.type === 'item' && n.raw) && <p className="muted">{n.type === 'item' ? 'Wiki chưa ghi cách làm hay nơi mua. Có thể nhặt được hoặc nhận từ nhiệm vụ.' : 'Không cần gì đặc biệt.'}</p>}
+      </section>
+      <section className="big use">
+        <h2><span className="ico">➜</span> {lang === 'vi' ? 'Dùng để làm gì' : 'What it is for'}</h2>
+        {uses.map((k) => grp(k, USE_LABEL[k]))}
+        {!uses.length && <p className="muted">{n.type === 'item' ? 'Không dùng làm nguyên liệu cho công thức nào. Thường để bán, dùng trực tiếp hoặc nộp nhiệm vụ.' : 'Chưa có dữ liệu.'}</p>}
+      </section>
+      {!compact && other.length > 0 && <section className="big"><h2>Thông tin khác</h2>{other.map((k) => grp(k))}</section>}
+    </>
+  )
+}
+
+function Peek({ data, lang }) {
+  const [stack, setStack] = useState([])
+  const box = useRef(null)
+  useEffect(() => {
+    const open = (e) => setStack((s) => (s[s.length - 1] === e.detail ? s : [...s, e.detail].slice(-20)))
+    const close = () => setStack([])
+    const key = (e) => { if (e.key === 'Escape') close() }
+    addEventListener('gk-peek', open); addEventListener('hashchange', close); addEventListener('keydown', key)
+    return () => { removeEventListener('gk-peek', open); removeEventListener('hashchange', close); removeEventListener('keydown', key) }
+  }, [])
+  const id = stack[stack.length - 1]
+  useEffect(() => { if (box.current) box.current.scrollTop = 0; document.body.classList.toggle('noscroll', !!id) }, [id])
+  const n = id && data.byId.get(id)
+  if (!n) return null
+  return (
+    <div className="peek-bg" onClick={() => setStack([])}>
+      <div className="peek" role="dialog" aria-modal="true" aria-label={nameOf(n, lang)} onClick={(e) => e.stopPropagation()}>
+        <div className="phead">
+          {stack.length > 1 && <button className="pbtn" onClick={() => setStack((s) => s.slice(0, -1))} aria-label="Quay lại">‹</button>}
+          <Icon n={n} size={40} />
+          <div className="pt-name">
+            <div className="type" style={{ color: TYPES[n.type].color }}>{TYPES[n.type][lang]}{n.tree ? ` · ${lang === 'vi' ? 'Cây ' + TREES[n.tree] : n.tree}` : ''}</div>
+            <b>{nameOf(n, lang)}</b>{subName(n, lang) && <small>{subName(n, lang)}</small>}
+          </div>
+          <button className="pbtn" onClick={() => setStack([])} aria-label="Đóng">×</button>
+        </div>
+        <div className="pbody two" ref={box}><NeedsUses data={data} n={n} lang={lang} compact /></div>
+        <div className="pfoot">
+          <a className="btn primary" href={`#/n/${n.id}`}>Mở trang đầy đủ</a>
+          <a className="btn" href={`#/n/${n.id}?view=map`}>Xem sơ đồ</a>
+          {(data.recipesOf.get(n.id) || []).length > 0 && <a className="btn" href={`#/n/${n.id}?view=tree`}>Cây chế tạo</a>}
+        </div>
+      </div>
+    </div>
+  )
+}
+function Detail({ data, n, lang }) {
+  const t = T[lang]
   return (
     <div className="detail">
       <div className="dhead">
@@ -159,15 +233,7 @@ function Detail({ data, n, lang }) {
         {n.footprint && <><dt>Kích thước</dt><dd>{n.footprint}</dd></>}
         {n.stack && <><dt>Xếp tối đa</dt><dd>{n.stack} / ô</dd></>}
       </dl>
-      {build.length > 0 && <section><h2>Chi phí xây dựng</h2><Recipes data={data} list={build} lang={lang} /></section>}
-      {recipes.length > 0 && <section><h2>{t.how} <span className="count">{recipes.length}</span></h2><Recipes data={data} list={recipes} lang={lang} /></section>}
-      {!recipes.length && n.type === 'item' && n.raw && <p className="note">Nguyên liệu thô: thu thập, khai thác hoặc trồng, không chế tạo.</p>}
-      {keys.map((k) => (
-        <section key={k}>
-          <h2>{SLOT_LABEL[k] || k} <span className="count">{groups.get(k).size}</span></h2>
-          <ChipGroup data={data} members={groups.get(k)} lang={lang} qtyOut={k === 'out:ingredient'} />
-        </section>
-      ))}
+      <NeedsUses data={data} n={n} lang={lang} />
       {n.summary && <details className="summary"><summary>Mô tả trên wiki (tiếng Anh)</summary><p lang="en">{n.summary}</p></details>}
       <p className="src">{n.url && <a href={n.url} target="_blank" rel="noreferrer">{t.wiki} ↗</a>}{lang === 'vi' && n.vi && <span className="muted small"> · {t.machine}</span>}</p>
     </div>
@@ -266,7 +332,7 @@ function Home({ data, lang, recent }) {
     <main className="home">
       <section className="hero">
         <h1>Sổ tay Người giữ mộ</h1>
-        <p>Tra nhanh mọi thứ trong <b>Graveyard Keeper</b>: làm từ gì, chế ở bàn nào, cần học công nghệ gì, ai bán. Bấm vào bất kỳ ô nào để đi tiếp.</p>
+        <p>Tra nhanh mọi thứ trong <b>Graveyard Keeper</b>: làm từ gì, chế ở bàn nào, cần học công nghệ gì, ai bán. Bấm vào bất kỳ ô nào để xem nhanh cần gì để có và dùng để làm gì.</p>
         <Search data={data} lang={lang} big />
         <div className="chips center"><span className="muted small">Thử:</span>{starters.map((i) => <Chip key={i} data={data} id={i} lang={lang} />)}</div>
       </section>
@@ -298,6 +364,7 @@ function Home({ data, lang, recent }) {
       <section className="howto">
         <h2>Cách dùng</h2>
         <ol>
+          <li><b>Bấm vào bất kỳ ô nào</b> (trên sơ đồ hay trong danh sách) để xem nhanh <b>cần gì để có</b> nó và nó <b>dùng để làm gì</b>. Bấm “Mở trang đầy đủ” để đi tiếp.</li>
           <li>Gõ tên vào ô tìm kiếm, tiếng Việt có dấu, không dấu hay tiếng Anh đều được. Bấm <kbd>/</kbd> để tìm nhanh từ bất kỳ trang nào.</li>
           <li><b>Sơ đồ</b>: nguyên liệu bên trái, thứ làm ra bên phải, bàn và công nghệ ở trên, NPC và địa điểm ở dưới.</li>
           <li><b>Cây chế tạo</b>: tổng nguyên liệu thô cần gom. <b>Mở khóa</b>: các công nghệ phải học theo thứ tự.</li>
@@ -324,7 +391,7 @@ export default function App() {
     setTrail((tr) => { const i = tr.indexOf(n.id); return i >= 0 ? tr.slice(0, i + 1) : [...tr, n.id].slice(-6) })
   }, [n])
   useEffect(() => { document.title = n ? `${nameOf(n, lang)} – Sổ tay Graveyard Keeper` : 'Sổ tay Graveyard Keeper – tra cứu dạng mindmap' }, [n, lang])
-  const onPick = useCallback((id) => go(id), [])
+  const onPick = useCallback((id) => peek(id), [])
   const views = wide ? ['map', 'tree', 'unlock'] : ['info', 'map', 'tree', 'unlock']
   const view = views.includes(route.view) ? route.view : views[0]
   const canCraft = n && (data.recipesOf.get(n.id) || []).length > 0
@@ -368,6 +435,7 @@ export default function App() {
           </div>
         </main>
       )}
+      {data && <Peek data={data} lang={lang} />}
       <footer>
         Dữ liệu từ <a href="https://graveyardkeeper.fandom.com/wiki/" target="_blank" rel="noreferrer">Graveyard Keeper Wiki</a> (Fandom), giấy phép <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/" target="_blank" rel="noreferrer">CC BY-NC-SA</a>. Bản dịch tiếng Việt chia sẻ theo cùng giấy phép.
         Hình ảnh trong game © Lazy Bear Games / tinyBuild. Trang phi lợi nhuận, không liên kết với nhà phát triển. Hiện có nội dung game gốc, DLC sẽ bổ sung sau. <a href="https://github.com/paulquyenn/graveyard-keeper-wiki" target="_blank" rel="noreferrer">Mã nguồn</a>
