@@ -119,6 +119,7 @@ def tables(text):
         yield out
 
 nodes, edges = {}, set()
+SRC = {}  # item title -> (infobox source, categories, wikitext); resolved into 'ways' + edges after typing
 def node(title, typ, **kw):
     if not title: return None
     n = nodes.get(title)
@@ -166,6 +167,7 @@ for title, p in PAGES.items():
         for ws in links(ib.get("source", "")):
             if ws in PAGES and infobox(PAGES[ws].get("wikitext", ""), "workstation-infobox") is not None:
                 edge(ws, title, "crafted_at")
+        SRC[title] = (ib.get("source", ""), p["categories"], text)
         continue
     ib = infobox(text, "workstation-infobox")
     if ib is not None:
@@ -343,6 +345,52 @@ for t in ["?", "Items", "Farming", "Perks", "Science", "Faith", "Refugee Happine
     nodes.pop(t, None)
 for t in ["River", "The Dead Horse", "The Town", "Lighthouse", "Storehouse II", "Tavern table II"]:
     if t in nodes: nodes[t]["type"] = "location" if t in ("River", "The Dead Horse", "The Town", "Lighthouse") else "workstation"
+# ---------- "Kiếm ở đâu": ways to obtain an item ----------
+# ways: activity codes shown as labels; found_in: item -> location; provides: npc -> item (gives or sells, per infobox).
+ACT = {"alchemy": "alchemy", "cooking": "cook", "farming": "farm", "mining": "mine", "fishing": "fish", "beekeeping": "bee",
+       "morgue": "autopsy", "royal services": "royal", "foraging": "forage", "monsters": "drop", "exhumation": "exhume"}
+CAT = {"Mined items": "mine", "Foragable items": "forage", "Crops": "farm", "Body parts": "autopsy", "Mob drops": "drop",
+       "Fish": "fish", "Insects": "insect", "Unobtainable": "none", "Seeds": "farm"}
+WHERE_VI = {"sea": "Biển", "apple trees": "Cây táo", "berry bushes": "Bụi quả mọng", "daytime flowers": "Hoa nở ban ngày",
+            "nighttime flowers": "Hoa nở ban đêm", "clay pits": "Hố đất sét", "tree": "Cây", "trees": "Cây", "bushes": "Bụi cây",
+            "ruined bookcases": "Giá sách đổ nát", "green slimes": "Slime xanh", "bat": "Dơi", "pots": "Chum vại", "graphite": "Than chì",
+            "alchemy mill": "Cối xay giả kim", "iron maiden": "Iron Maiden", "workbench": "Bàn thợ", "dig spot": "Chỗ đào đất"}
+def as_loc(name):
+    for c in (canon(name), canon("The " + name)):
+        if c in nodes and nodes[c]["type"] == "location": return c
+    return None
+for title, (src, cats, text) in SRC.items():
+    if title not in nodes: continue
+    ways, notes = [], []
+    add = lambda w: ways.append(w) if w not in ways else None
+    for c in cats:
+        if c in CAT: add(CAT[c])
+    if re.search(r"^==+\s*Fishing\s*==+", text, re.M): add("fish")
+    for m in re.finditer(r"\[\[(?!File:)([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]", src):
+        tgt, shown = canon(m.group(1)), (m.group(2) or m.group(1)).strip()
+        key = m.group(1).strip().lower()
+        if key in ACT:
+            add(ACT[key])
+            if ACT[key] == "drop" and shown.lower() != "monsters": notes.append(shown)
+        elif tgt in nodes and nodes[tgt]["type"] == "location": edge(title, tgt, "found_in")
+        elif tgt in nodes and nodes[tgt]["type"] == "npc": edge(tgt, title, "provides")
+    rest = re.sub(r"\[\[[^\]]*\]\]|<[^>]+>|\{\{[^}]*\}\}", ",", src)
+    for w in [x.strip(" .;") for x in re.split(r"[,/]| and |\n", rest)]:
+        if not w or w in ("?", "None"): continue
+        if w.lower() in ACT: add(ACT[w.lower()]); continue
+        loc = as_loc(w)
+        if loc: edge(title, loc, "found_in")
+        else: notes.append(w)
+    if ways: nodes[title]["ways"] = ways
+    notes = [x for x in dict.fromkeys(notes) if len(x) > 2 and x.lower() not in ("or", "and", "workstations")]
+    if notes: nodes[title]["where"] = [[x, WHERE_VI.get(x.lower(), "")] for x in notes]
+# fish: the fishing table names the spots; link them as locations too
+for title, (src, cats, text) in SRC.items():
+    m = re.search(r"^==+\s*Fishing\s*==+\s*$(.*?)(?=^==[^=]|\Z)", text, re.M | re.S)
+    if m and title in nodes:
+        for l in links(m.group(1)):
+            if l in nodes and nodes[l]["type"] == "location": edge(title, l, "found_in")
+
 edges = {e for e in edges if e[0] in nodes and e[1] in nodes}
 recipes = {k: r for k, r in recipes.items() if r["output"] in nodes and all(i["item"] in nodes for i in r["inputs"]) and (not r["station"] or r["station"] in nodes)}
 

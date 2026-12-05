@@ -14,6 +14,7 @@ const SLOT = {
   'in:gives': 'top', 'out:gives': 'right', 'in:next': 'left', 'out:next': 'right',
   'out:requires': 'left', 'in:requires': 'right', 'out:rewards': 'bottom', 'in:rewards': 'left',
   'out:qunlocks': 'bottom', 'in:qunlocks': 'top',
+  'out:found_in': 'bottom', 'in:found_in': 'right', 'in:provides': 'bottom', 'out:provides': 'right',
 }
 export const SLOT_LABEL = {
   'in:ingredient': 'Nguyên liệu', 'out:ingredient': 'Dùng để làm',
@@ -26,6 +27,7 @@ export const SLOT_LABEL = {
   'in:gives': 'Người giao', 'out:gives': 'Giao nhiệm vụ', 'in:next': 'Nhiệm vụ trước', 'out:next': 'Nhiệm vụ tiếp theo',
   'out:requires': 'Cần nộp', 'in:requires': 'Cần cho nhiệm vụ', 'out:rewards': 'Phần thưởng', 'in:rewards': 'Thưởng từ nhiệm vụ',
   'out:qunlocks': 'Mở khóa công nghệ', 'in:qunlocks': 'Mở khóa nhờ nhiệm vụ',
+  'out:found_in': 'Tìm thấy ở', 'in:found_in': 'Kiếm được ở đây', 'in:provides': 'Nhận hoặc mua từ NPC', 'out:provides': 'Có thể đưa hoặc bán',
 }
 const CAP = 16
 const W = 168, H = 46, GAP_X = 186, GAP_Y = 58

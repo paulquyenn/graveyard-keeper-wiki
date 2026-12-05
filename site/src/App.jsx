@@ -136,9 +136,35 @@ function ChipGroup({ data, members, lang, qtyOut, cap = 14 }) {
 
 // "Cần gì để có" vs "Dùng để làm gì": the two questions people click an item for.
 const NEED_KEYS = ['in:prereq', 'in:unlocks', 'in:qunlocks', 'in:sells', 'in:rewards']
-const USE_KEYS = ['out:ingredient', 'in:requires', 'out:crafted_at', 'out:unlocks', 'out:prereq', 'in:buys', 'out:sells', 'out:buys', 'in:located_in']
-const USE_LABEL = { 'out:ingredient': 'Nguyên liệu để làm', 'in:buys': 'Bán được cho' }
+const USE_KEYS = ['out:ingredient', 'in:requires', 'out:crafted_at', 'out:unlocks', 'out:prereq', 'in:buys', 'out:sells', 'out:buys', 'in:located_in', 'in:found_in']
+const USE_LABEL = { 'out:ingredient': 'Nguyên liệu để làm', 'in:buys': 'Bán được cho', 'in:found_in': 'Vật phẩm kiếm được ở đây' }
 const QTY_KEYS = ['out:ingredient', 'out:requires', 'out:rewards']
+const WAYS = {
+  alchemy: ['⚗', 'Điều chế giả kim'], cook: ['🍳', 'Nấu ăn'], farm: ['🌱', 'Trồng trọt'], mine: ['⛏', 'Khai thác mỏ'],
+  fish: ['🎣', 'Câu cá'], bee: ['🐝', 'Nuôi ong'], autopsy: ['🔪', 'Mổ xác ở nhà xác'], royal: ['👑', 'Dịch vụ hoàng gia'],
+  forage: ['🌿', 'Hái lượm'], drop: ['⚔', 'Rơi ra khi đánh quái'], exhume: ['⚰', 'Đào mộ'], insect: ['🦋', 'Bắt côn trùng'],
+  none: ['✕', 'Không kiếm được trong game'],
+}
+const FIND_KEYS = ['out:found_in', 'in:sells', 'in:provides', 'in:rewards']
+
+// Every way to get hold of an item, in one place: activities, places, NPCs, quests, and the stations that craft it.
+function WhereToGet({ data, n, lang, groups, grp, recipes }) {
+  const stations = [...new Set(recipes.map((r) => r.station).filter(Boolean))]
+  const keys = FIND_KEYS.filter((k) => groups.has(k))
+  const ways = n.ways || []
+  const empty = !ways.length && !n.where && !keys.length && !stations.length
+  return (
+    <section className="big find">
+      <h2><span className="ico">⌖</span> {lang === 'vi' ? 'Kiếm ở đâu' : 'Where to get it'}</h2>
+      {n.raw && !recipes.length && <p className="note">Nguyên liệu thô: thu thập, khai thác hoặc trồng, không chế tạo.</p>}
+      {ways.length > 0 && <div className="ways">{ways.map((w) => WAYS[w] && <span key={w} className={`way way-${w}`}><i>{WAYS[w][0]}</i>{lang === 'vi' ? WAYS[w][1] : w}</span>)}</div>}
+      {n.where && <p className="where">{lang === 'vi' ? 'Nguồn: ' : 'Source: '}{n.where.map(([en, vi]) => (lang === 'vi' && vi ? `${vi} (${en})` : en)).join(', ')}</p>}
+      {stations.length > 0 && <div className="sub"><h3>Chế tạo tại <span className="count">{stations.length}</span></h3><div className="chips">{stations.map((s) => <Chip key={s} data={data} id={s} lang={lang} />)}</div></div>}
+      {keys.map((k) => grp(k))}
+      {empty && <p className="muted">Wiki chưa ghi nơi kiếm món này. Có thể nhặt được khi khám phá hoặc nhận trong cốt truyện.</p>}
+    </section>
+  )
+}
 const QUEST_KEYS = ['in:gives', 'in:next', 'out:requires', 'out:rewards', 'out:qunlocks', 'out:next']
 
 function QuestList({ data, ids, lang }) {
@@ -181,9 +207,10 @@ function NeedsUses({ data, n, lang, compact, rows = 0 }) {
   const groups = neighbours(data, n.id)
   const all = data.recipesOf.get(n.id) || []
   const recipes = all.filter((r) => !r.build), build = all.filter((r) => r.build)
-  const needs = NEED_KEYS.filter((k) => groups.has(k))
+  const isItem = n.type === 'item'
+  const needs = NEED_KEYS.filter((k) => groups.has(k) && !(isItem && FIND_KEYS.includes(k)))
   const uses = USE_KEYS.filter((k) => groups.has(k))
-  const other = [...groups.keys()].filter((k) => k !== 'in:ingredient' && k !== 'in:crafted_at' && !NEED_KEYS.includes(k) && !USE_KEYS.includes(k))
+  const other = [...groups.keys()].filter((k) => k !== 'in:ingredient' && k !== 'in:crafted_at' && !NEED_KEYS.includes(k) && !USE_KEYS.includes(k) && !(isItem && FIND_KEYS.includes(k)))
   const hasNeed = recipes.length || build.length || needs.length || (n.type === 'tech' && n.techpoints && Object.keys(n.techpoints).length)
   const grp = (k, label) => (
     <div className="sub" key={k}>
@@ -207,15 +234,17 @@ function NeedsUses({ data, n, lang, compact, rows = 0 }) {
   }
   return (
     <>
+      {isItem && <WhereToGet data={data} n={n} lang={lang} groups={groups} grp={grp} recipes={recipes} />}
+      {!(isItem && !hasNeed) && (
       <section className="big need">
-        <h2><span className="ico">⚒</span> {lang === 'vi' ? 'Cần gì để có' : 'How to get it'}</h2>
+        <h2><span className="ico">⚒</span> {isItem ? (lang === 'vi' ? 'Cần gì để làm ra' : 'How to make it') : (lang === 'vi' ? 'Cần gì để có' : 'How to get it')}</h2>
         {n.type === 'tech' && n.techpoints && Object.keys(n.techpoints).length > 0 && <div className="sub"><h3>Điểm nghiên cứu cần</h3><div>{pts(n.techpoints)}</div></div>}
         {build.length > 0 && <div className="sub"><h3>Chi phí xây dựng</h3><Recipes data={data} list={build} lang={lang} /></div>}
         {recipes.length > 0 && <div className="sub"><h3>{t.how} <span className="count">{recipes.length}</span></h3><Recipes data={data} list={recipes} lang={lang} rows={compact ? 3 : rows} /></div>}
         {needs.map((k) => grp(k))}
-        {!recipes.length && n.type === 'item' && n.raw && <p className="note">Nguyên liệu thô: thu thập, khai thác hoặc trồng, không chế tạo.</p>}
-        {!hasNeed && !(n.type === 'item' && n.raw) && <p className="muted">{n.type === 'item' ? 'Wiki chưa ghi cách làm hay nơi mua. Có thể nhặt được hoặc nhận từ nhiệm vụ.' : 'Không cần gì đặc biệt.'}</p>}
+        {!hasNeed && !(n.type === 'item' && n.raw) && <p className="muted">{n.type === 'item' ? 'Không chế tạo được, xem phần Kiếm ở đâu.' : 'Không cần gì đặc biệt.'}</p>}
       </section>
+      )}
       <section className="big use">
         <h2><span className="ico">➜</span> {lang === 'vi' ? 'Dùng để làm gì' : 'What it is for'}</h2>
         {uses.map((k) => grp(k, USE_LABEL[k]))}
