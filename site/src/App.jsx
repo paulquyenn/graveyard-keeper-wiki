@@ -82,7 +82,7 @@ function Search({ data, lang, big }) {
             <li key={n.id} className={i === hi ? 'on' : ''} onMouseDown={() => pick(n)} onMouseEnter={() => setHi(i)}>
               <Icon n={n} size={32} />
               <span className="nm">{nameOf(n, lang)}{subName(n, lang) && <small>{subName(n, lang)}</small>}</span>
-              <span className="ty" style={{ color: TYPES[n.type].color }}>{TYPES[n.type][lang]}{n.tree ? ` · ${lang === 'vi' ? TREES[n.tree] : n.tree}` : ''}</span>
+              <span className="ty" style={{ color: TYPES[n.type].color }}>{TYPES[n.type][lang]}{n.tree ? ` · ${lang === 'vi' ? TREES[n.tree] : n.tree}` : n.giver ? ` · ${n.giver}` : ''}</span>
             </li>
           ))}
           {res.length === 0 && <li className="empty">Không tìm thấy “{q}”. Thử gõ tên tiếng Anh, hoặc một từ ngắn hơn.</li>}
@@ -135,9 +135,47 @@ function ChipGroup({ data, members, lang, qtyOut, cap = 14 }) {
 }
 
 // "Cần gì để có" vs "Dùng để làm gì": the two questions people click an item for.
-const NEED_KEYS = ['in:prereq', 'in:unlocks', 'in:sells']
-const USE_KEYS = ['out:ingredient', 'out:crafted_at', 'out:unlocks', 'out:prereq', 'in:buys', 'out:sells', 'out:buys', 'in:located_in']
+const NEED_KEYS = ['in:prereq', 'in:unlocks', 'in:qunlocks', 'in:sells', 'in:rewards']
+const USE_KEYS = ['out:ingredient', 'in:requires', 'out:crafted_at', 'out:unlocks', 'out:prereq', 'in:buys', 'out:sells', 'out:buys', 'in:located_in']
 const USE_LABEL = { 'out:ingredient': 'Nguyên liệu để làm', 'in:buys': 'Bán được cho' }
+const QTY_KEYS = ['out:ingredient', 'out:requires', 'out:rewards']
+const QUEST_KEYS = ['in:gives', 'in:next', 'out:requires', 'out:rewards', 'out:qunlocks', 'out:next']
+
+function QuestList({ data, ids, lang }) {
+  const qs = ids.map((i) => data.byId.get(i)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+  return (
+    <ol className="qlist">
+      {qs.map((q) => {
+        const need = (data.out.get(q.id) || []).filter((e) => e.type === 'requires')
+        return (
+          <li key={q.id}>
+            <Chip data={data} id={q.id} lang={lang} />
+            {(need.length > 0 || q.happiness) && <span className="qmeta">{need.length > 0 && <>cần {need.map((e) => `${e.qty > 1 ? e.qty + '× ' : ''}${nameOf(data.byId.get(e.to), lang)}`).join(', ')}</>}{q.happiness ? <span className="heart"> · +{q.happiness} ♥</span> : null}</span>}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function QuestInfo({ data, n, lang, groups, grp }) {
+  return (
+    <>
+      <section className="big need">
+        <h2><span className="ico">!</span> {lang === 'vi' ? 'Cần làm gì' : 'What to do'}</h2>
+        {['in:gives', 'in:next', 'out:requires'].filter((k) => groups.has(k)).map((k) => grp(k))}
+        {n.text && <div className="sub"><h3>Hướng dẫn trên wiki (tiếng Anh)</h3><div className="qtext" lang="en">{n.text.split('\n\n').map((p, i) => <p key={i}>{p}</p>)}</div></div>}
+      </section>
+      <section className="big use">
+        <h2><span className="ico">★</span> {lang === 'vi' ? 'Phần thưởng' : 'Rewards'}</h2>
+        {n.happiness ? <div className="sub"><h3>Thiện cảm (♥) với {n.giver}</h3><span className="heart big">+{n.happiness} ♥</span></div> : null}
+        {n.techpoints && Object.keys(n.techpoints).length > 0 && <div className="sub"><h3>Điểm nghiên cứu</h3><div>{pts(n.techpoints)}</div></div>}
+        {['out:rewards', 'out:qunlocks', 'out:next'].filter((k) => groups.has(k)).map((k) => grp(k, k === 'out:rewards' ? 'Vật phẩm nhận được' : null))}
+        {!n.happiness && !groups.has('out:rewards') && !groups.has('out:qunlocks') && <p className="muted">Wiki không ghi phần thưởng cụ thể, xem phần hướng dẫn.</p>}
+      </section>
+    </>
+  )
+}
 function NeedsUses({ data, n, lang, compact, rows = 0 }) {
   const t = T[lang]
   const groups = neighbours(data, n.id)
@@ -150,9 +188,23 @@ function NeedsUses({ data, n, lang, compact, rows = 0 }) {
   const grp = (k, label) => (
     <div className="sub" key={k}>
       <h3>{label || SLOT_LABEL[k] || k} <span className="count">{groups.get(k).size}</span></h3>
-      <ChipGroup data={data} members={groups.get(k)} lang={lang} qtyOut={k === 'out:ingredient'} cap={compact ? 10 : 14} />
+      <ChipGroup data={data} members={groups.get(k)} lang={lang} qtyOut={QTY_KEYS.includes(k)} cap={compact ? 10 : 14} />
     </div>
   )
+  if (n.type === 'quest') return <QuestInfo data={data} n={n} lang={lang} groups={groups} grp={grp} />
+  if (n.type === 'npc') {
+    const quests = groups.has('out:gives') ? [...groups.get('out:gives').keys()] : []
+    const rest = [...groups.keys()].filter((k) => k !== 'out:gives')
+    return (
+      <>
+        <section className="big need">
+          <h2><span className="ico">!</span> Nhiệm vụ giao <span className="count">{quests.length}</span></h2>
+          {quests.length ? <QuestList data={data} ids={quests} lang={lang} /> : <p className="muted">Không giao nhiệm vụ nào (theo wiki).</p>}
+        </section>
+        {rest.length > 0 && <section className="big use"><h2><span className="ico">⇄</span> Mua bán và nơi ở</h2>{rest.map((k) => grp(k))}</section>}
+      </>
+    )
+  }
   return (
     <>
       <section className="big need">
@@ -196,7 +248,7 @@ function Detail({ data, n, lang, side }) {
         {n.stack && <><dt>Xếp tối đa</dt><dd>{n.stack} / ô</dd></>}
       </dl>
       <NeedsUses data={data} n={n} lang={lang} rows={side ? 4 : 0} />
-      {n.summary && <details className="summary"><summary>Mô tả trên wiki (tiếng Anh)</summary><p lang="en">{n.summary}</p></details>}
+      {n.summary && n.type !== 'quest' && <details className="summary"><summary>Mô tả trên wiki (tiếng Anh)</summary><p lang="en">{n.summary}</p></details>}
       <p className="src">{n.url && <a href={n.url} target="_blank" rel="noreferrer">{t.wiki} ↗</a>}{lang === 'vi' && n.vi && <span className="muted small"> · {t.machine}</span>}</p>
     </div>
   )
@@ -269,11 +321,11 @@ function Browse({ data, lang, type }) {
   const [f, setF] = useState('')
   const list = useMemo(() => {
     const ff = fold(f.trim())
-    return data.nodes.filter((n) => n.type === type && (!ff || fold(n.vi || '').includes(ff) || fold(n.title).includes(ff)))
-      .sort((a, b) => nameOf(a, lang).localeCompare(nameOf(b, lang), 'vi'))
+    return data.nodes.filter((n) => n.type === type && (!ff || fold(n.vi || '').includes(ff) || fold(n.title).includes(ff) || fold(n.giver || '').includes(ff)))
+      .sort((a, b) => type === 'quest' ? a.giver.localeCompare(b.giver) || a.order - b.order : nameOf(a, lang).localeCompare(nameOf(b, lang), 'vi'))
   }, [data, type, f, lang])
   const groups = new Map()
-  for (const n of list) { const k = type === 'tech' ? (lang === 'vi' ? TREES[n.tree] : n.tree) : fold(nameOf(n, lang))[0]?.toUpperCase() || '#'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n) }
+  for (const n of list) { const k = type === 'tech' ? (lang === 'vi' ? TREES[n.tree] : n.tree) : type === 'quest' ? n.giver : fold(nameOf(n, lang))[0]?.toUpperCase() || '#'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n) }
   return (
     <main className="browse">
       <nav className="typetabs">{Object.entries(TYPES).map(([k, v]) => <a key={k} href={`#/list/${k}`} className={k === type ? 'on' : ''} style={{ '--c': v.color }}>{v[lang]}</a>)}</nav>
@@ -289,12 +341,12 @@ function Browse({ data, lang, type }) {
 function Home({ data, lang, recent }) {
   const counts = {}
   for (const n of data.nodes) counts[n.type] = (counts[n.type] || 0) + 1
-  const starters = ['iron-ingot', 'furnace', 'nails', 'flitch', 'beer', 'corpse', 'gerry', 'krezvold', 'the-graveyard'].filter((i) => data.byId.has(i))
+  const starters = ['iron-ingot', 'furnace', 'nails', 'flitch', 'beer', 'corpse', 'gerry', 'krezvold', 'quest-bishop-bowls-for-the-soup-kitchen', 'the-graveyard'].filter((i) => data.byId.has(i))
   return (
     <main className="home">
       <section className="hero">
         <h1>Sổ tay Người giữ mộ</h1>
-        <p>Tra nhanh mọi thứ trong <b>Graveyard Keeper</b>: làm từ gì, chế ở bàn nào, cần học công nghệ gì, ai bán. Bấm vào bất kỳ ô nào để xem cần gì để có và dùng để làm gì.</p>
+        <p>Tra nhanh mọi thứ trong <b>Graveyard Keeper</b>: làm từ gì, chế ở bàn nào, cần học công nghệ gì, ai bán, nhiệm vụ của từng NPC. Bấm vào bất kỳ ô nào để xem cần gì để có và dùng để làm gì.</p>
         <Search data={data} lang={lang} big />
         <div className="chips center"><span className="muted small">Thử:</span>{starters.map((i) => <Chip key={i} data={data} id={i} lang={lang} />)}</div>
       </section>

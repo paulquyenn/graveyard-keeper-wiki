@@ -46,7 +46,7 @@ h2 { font-size: 15px; margin: 22px 0 10px; color: var(--ink); } .count { color: 
 .hero { text-align: center; padding: 28px 0 8px; }
 .hero h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.1; margin: 0 0 10px; color: var(--green); letter-spacing: -0.02em; }
 .hero p { color: var(--muted); max-width: 620px; margin: 0 auto 22px; }
-.cats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.cats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .cat { background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--c); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; color: var(--ink); }
 .cat:hover { text-decoration: none; border-color: var(--c); }
 .cat b { font-size: 24px; line-height: 1.2; } .cat span { color: var(--muted); font-size: 14px; }
@@ -107,3 +107,10 @@ section.big.need { border-left: 3px solid var(--accent); } section.big.use { bor
 section.big .ico { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--panel2); font-size: 13px; }
 .sub h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 12px 0 8px; }
 section.big p { margin: 8px 0 0; font-size: 14px; }
+/* Quests */
+.qlist { margin: 10px 0 0; padding-left: 26px; display: flex; flex-direction: column; gap: 8px; }
+.qlist li::marker { color: var(--muted); font-size: 13px; }
+.qlist li { line-height: 2; } .qlist .qmeta { margin-left: 8px; }
+.qmeta { color: var(--muted); font-size: 13px; }
+.heart { color: #e27d8a; } .heart.big { font-size: 20px; font-weight: 700; }
+.qtext p { margin: 0 0 8px; font-size: 14px; line-height: 1.6; color: #d7d2c4; }

@@ -6,6 +6,7 @@ export const TYPES = {
   tech: { vi: 'Công nghệ', en: 'Technology', color: '#a98bd1' },
   npc: { vi: 'NPC', en: 'NPC', color: '#d98a6c' },
   location: { vi: 'Địa điểm', en: 'Location', color: '#8fae7a' },
+  quest: { vi: 'Nhiệm vụ', en: 'Quest', color: '#62bfae' },
 }
 export const TREES = {
   'Building': 'Xây dựng', 'Smithing': 'Rèn', 'Anatomy and Alchemy': 'Giải phẫu và Giả kim',
@@ -61,7 +62,7 @@ export async function loadData() {
     processTerm: (t) => fold(t),
     searchOptions: { prefix: true, fuzzy: 0.2, boost: { vi: 2, title: 1.5 }, combineWith: 'AND' },
   })
-  search.addAll(nodes.map((n) => ({ id: n.id, vi: n.vi || '', title: n.title, tree: n.tree ? `${n.tree} ${TREES[n.tree] || ''}` : '' })))
+  search.addAll(nodes.map((n) => ({ id: n.id, vi: n.vi || '', title: n.title, tree: n.tree ? `${n.tree} ${TREES[n.tree] || ''}` : n.giver || '' })))
   return { nodes, byId, edges, out, inc, recipes, recipesOf, usedIn, search }
 }
 

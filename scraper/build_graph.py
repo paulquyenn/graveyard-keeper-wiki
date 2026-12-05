@@ -1,5 +1,5 @@
 """Turn raw wiki pages into a graph: data/graph.json {nodes, edges}.
-Node types: item, workstation, tech, npc, location. Edge types:
+Node types: item, workstation, tech, npc, location, quest. Edge types (quests: gives, requires, rewards, next, qunlocks):
   ingredient (item -> recipe output item, qty), crafted_at (workstation -> item),
   unlocks (tech -> item/workstation/tech), requires (tech -> tech prerequisite),
   sells/buys (npc -> item), located_in (npc/workstation -> location), exit (location -> location)."""
@@ -33,7 +33,7 @@ def slug(t): return re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")
 def plain(s):
     """Wikitext -> readable plain text."""
     s = re.sub(r"\{\{\s*(?:Item|item|NPC|npc)\s*\|([^|}]+)(?:\|(\d+))?[^}]*\}\}", lambda m: (m.group(2) + "× " if m.group(2) else "") + m.group(1), s)
-    s = re.sub(r"\{\{\s*Techpoint\s*\|\s*(\w+)\s*\|\s*(\d+)\s*\}\}", lambda m: f"{m.group(2)} {m.group(1)}", s, flags=re.I)
+    s = re.sub(r"\{\{\s*Techpoint\s*\|\s*(\w+)\s*\|\s*(\+?\d+)\s*\}\}", lambda m: f"{m.group(2)} {m.group(1)} points", s, flags=re.I)
     s = re.sub(r"\{\{\s*(?:Money|Coin)\s*\|\s*([^}|]+)[^}]*\}\}", r"\1 coin", s, flags=re.I)
     s = re.sub(r"\{\{\s*(?:Energy|Fuel|Health)\s*\|[^|}]*\|\s*([^}|]+)\}\}", r"\1", s, flags=re.I)
     s = re.sub(r"\{\{\s*PAGENAME\s*\}\}", "", s)
@@ -61,7 +61,7 @@ def item_refs(s):
     return out
 
 def techpoints(s):
-    return {m.group(1).lower(): int(m.group(2)) for m in re.finditer(r"\{\{\s*Techpoint\s*\|\s*(\w+)\s*\|\s*(\d+)", s, re.I)}
+    return {m.group(1).lower(): int(m.group(2)) for m in re.finditer(r"\{\{\s*Techpoint\s*\|\s*(\w+)\s*\|\s*\+?(\d+)", s, re.I)}
 
 def infobox(text, name):
     for t in mw.parse(text).filter_templates(recursive=False):
@@ -266,6 +266,67 @@ for title, p in PAGES.items():
                 for t, _ in item_refs(c[2]) + [(l, 1) for l in links(c[2])]:
                     if t and t != title: edge(tid, t, "unlocks")
 
+# ---------- pass 4: quests, from the "== Quests ==" section of each NPC page ----------
+# Each "=== Name ===" is one quest. Items in a sentence that talks about receiving/earning are rewards,
+# other items are what has to be handed in. Quests of one NPC are chained in page order (roughly game order).
+TECHNAME = {n["name"].lower(): k for k, n in nodes.items() if n["type"] == "tech" and n.get("name")}
+REWARD = re.compile(r"\b(receiv\w*|rewards?|earn\w*|gains?|gives? you|you get|you'll get|you will get|in return|obtain\w*|unlock\w*)\b", re.I)
+NEED = re.compile(r"\b(bring\w*|needs?|wants?|request\w*|deliver\w*|would like|asks?|hand\w*|give (?:him|her|them)|collect\w*|requires?|in exchange|must)\b", re.I)
+HAPPY = re.compile(r"\{\{\s*happiness\s*\|\s*(\+?)\s*(\d+)\s*\}\}|(\d+)\s*\{\{\s*happiness\s*\}\}", re.I)
+def qtext(s, title):
+    s = re.sub(r"\{\{\s*PAGENAME\s*\}\}", title, s)
+    s = re.sub(r"\{\{\s*happiness\s*\|\s*(\+?\s*\d+)\s*\}\}", lambda m: m.group(1).replace(" ", "") + " ♥", s, flags=re.I)
+    s = re.sub(r"\{\{\s*happiness\s*\}\}", "♥", s, flags=re.I)
+    s = re.sub(r"\{\{\s*quality\s*\|\s*(\w+)\s*\}\}", r"\1-quality", s, flags=re.I)
+    s = re.sub(r"\{\{\s*(Graveyard Rating|Church Rating|Souls Room Capacity)\s*\}\}", lambda m: m.group(1).lower(), s, flags=re.I)
+    s = re.sub(r"\{\{\s*(?:Day|Red Skull|White Skull)\s*\|?\s*([^}|]*)\}\}", r"\1", s, flags=re.I)
+    return s
+def reward_happiness(sent):
+    tot = 0
+    for plus, a, b in HAPPY.findall(sent):
+        if plus or ((REWARD.search(sent) or re.search(r"\bfor\s+(\d+\s*)?\{\{\s*happiness", sent, re.I))
+                    and not re.search(r"\b(need|require|if you have|at least)\b", sent, re.I)): tot += int(a or b)
+    return tot
+qcount = 0
+for title, p in PAGES.items():
+    if title not in nodes or nodes[title]["type"] != "npc": continue
+    m = re.search(r"^==\s*Quests?\s*==\s*$(.*?)(?=^==[^=]|\Z)", p.get("wikitext", ""), re.M | re.S)
+    if not m: continue
+    parts = re.split(r"^===\s*(?!=)(.*?)\s*===\s*$", m.group(1), flags=re.M)
+    prevs, seen = {}, collections.Counter()
+    for i in range(1, len(parts), 2):
+        head, body = parts[i], parts[i + 1]
+        name = plain(re.sub(r"\{\{[^{}]*\}\}", "", head)).strip(" =")
+        if not name or name.lower() in ("other cutscenes",): continue
+        seen[name] += 1
+        key = f"Quest: {title} / {name}" + (f" ({seen[name]})" if seen[name] > 1 else "")
+        CUR = title
+        dm = re.search(r"\((Game of Crone|Stranger Sins|Breaking Dead|Better Save Soul) DLC\)", name)
+        body_txt = re.sub(r"<s>.*?</s>", "", body, flags=re.S).replace("{{PAGENAME}}", title)
+        hap = (reward_happiness(head) + sum(reward_happiness(x) for x in re.split(r"(?<=[.!?])\s+|\n", body_txt))) or None
+        paras = [plain(qtext(x, title)) for x in re.split(r"\n\s*\n|\n(?=[*#])", body_txt)]
+        text = "\n\n".join(x for x in paras if len(x) > 3)[:1800]
+        rpts = {}
+        node(key, "quest", name=name, giver=title, order=qcount, dlc=slug(dm.group(1)) if dm else nodes[title].get("dlc"),
+             happiness=hap, url=WIKI + title.replace(" ", "_") + "#" + re.sub(r"\s+", "_", name), summary=text[:300] or None, text=text or None)
+        qcount += 1
+        edge(title, key, "gives")
+        for sent in re.split(r"(?<=[.!?])\s+|\n", body_txt):
+            rw = bool(REWARD.search(sent))
+            for it, q in item_refs(sent):
+                if it and it != title and (rw or NEED.search(sent)): edge(key, it, "rewards" if rw else "requires", qty=q)
+            if rw:
+                for c, v in techpoints(sent).items(): rpts[c] = rpts.get(c, 0) + v
+            for lm in re.finditer(r"\[\[[^\]|]*Tech Tree[^\]|]*(?:\|([^\]]*))?\]\]", sent):
+                nm = re.sub(r'["“”]|\s*technolog(y|ies)\s*', "", lm.group(1) or "").strip().lower()
+                if nm in TECHNAME: edge(key, TECHNAME[nm], "qunlocks")
+        if rpts: nodes[key]["techpoints"] = rpts
+        # chain base-game and each DLC separately, so hiding a DLC doesn't break the base chain
+        d = nodes[key].get("dlc")
+        if prevs.get(d): edge(prevs[d], key, "next")
+        prevs[d] = key
+print(qcount, "quests")
+
 # tech prereq names that are not techs (typo / missing) -> drop edges to unknown
 for (a, b, t, kw) in list(edges):
     if t == "prereq" and a not in nodes: edges.discard((a, b, t, kw))
@@ -305,7 +366,7 @@ for n in nodes.values():
     if m: n["dlc"] = slug(m.group(1))
 idof = {t: n["id"] for t, n in nodes.items()}
 for n in nodes.values():
-    if n["type"] == "tech": n["title"] = n.pop("name", n["title"])
+    if n["type"] in ("tech", "quest"): n["title"] = n.pop("name", n["title"])
 out = {
     "nodes": sorted(nodes.values(), key=lambda n: n["id"]),
     "edges": sorted([{"from": idof[a], "to": idof[b], "type": t, **(json.loads(kw) if kw else {})} for a, b, t, kw in edges],

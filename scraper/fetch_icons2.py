@@ -3,7 +3,7 @@ import json, time, pathlib, requests
 API = "https://graveyardkeeper.fandom.com/api.php"
 s = requests.Session(); s.headers["User-Agent"] = "GraveyardKeeperVN-Lookup/0.1 (non-commercial fan lookup site)"
 g = json.load(open("data/graph.json")); out = pathlib.Path("data/icons")
-todo = {n["id"]: n["title"] for n in g["nodes"] if n["type"] != "tech" and not (out / f"{n['id']}.png").exists()}
+todo = {n["id"]: n["title"] for n in g["nodes"] if n["type"] not in ("tech", "quest") and not (out / f"{n['id']}.png").exists()}
 for pattern in ["File:{} item.png", "File:{} icon.png", "File:{}.png"]:
     cand = {pattern.format(t): i for i, t in todo.items() if not (out / f"{i}.png").exists()}
     keys = list(cand)

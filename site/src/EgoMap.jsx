@@ -11,6 +11,9 @@ const SLOT = {
   'in:sells': 'bottom', 'in:buys': 'bottom', 'out:sells': 'right', 'out:buys': 'right',
   'out:located_in': 'bottom', 'in:located_in': 'right',
   'out:exit': 'bottom', 'in:exit': 'bottom',
+  'in:gives': 'top', 'out:gives': 'right', 'in:next': 'left', 'out:next': 'right',
+  'out:requires': 'left', 'in:requires': 'right', 'out:rewards': 'bottom', 'in:rewards': 'left',
+  'out:qunlocks': 'bottom', 'in:qunlocks': 'top',
 }
 export const SLOT_LABEL = {
   'in:ingredient': 'Nguyên liệu', 'out:ingredient': 'Dùng để làm',
@@ -20,6 +23,9 @@ export const SLOT_LABEL = {
   'in:sells': 'Mua được từ', 'in:buys': 'Bán được cho', 'out:sells': 'Bán', 'out:buys': 'Thu mua',
   'out:located_in': 'Ở tại', 'in:located_in': 'Có ở đây',
   'out:exit': 'Đi tới', 'in:exit': 'Đi tới',
+  'in:gives': 'Người giao', 'out:gives': 'Giao nhiệm vụ', 'in:next': 'Nhiệm vụ trước', 'out:next': 'Nhiệm vụ tiếp theo',
+  'out:requires': 'Cần nộp', 'in:requires': 'Cần cho nhiệm vụ', 'out:rewards': 'Phần thưởng', 'in:rewards': 'Thưởng từ nhiệm vụ',
+  'out:qunlocks': 'Mở khóa công nghệ', 'in:qunlocks': 'Mở khóa nhờ nhiệm vụ',
 }
 const CAP = 16
 const W = 168, H = 46, GAP_X = 186, GAP_Y = 58
@@ -33,12 +39,18 @@ export function neighbours(data, id) {
   }
   for (const e of data.out.get(id) || []) add('out:' + e.type, e.to, e)
   for (const e of data.inc.get(id) || []) add('in:' + e.type, e.from, e)
+  const g = groups.get('out:gives')
+  if (g) groups.set('out:gives', new Map([...g].sort(([a], [b]) => (data.byId.get(a)?.order ?? 0) - (data.byId.get(b)?.order ?? 0))))
   return groups
 }
 
 export default function EgoMap({ data, id, lang, onPick, wide }) {
   const ref = useRef(null)
   useEffect(() => {
+    let cy = null, dead = false
+    // Build after the web font is ready, otherwise labels are measured with the fallback font and get clipped.
+    const build = () => {
+    if (dead) return
     const center = data.byId.get(id)
     const groups = neighbours(data, id)
     const els = [{ data: { id, label: nameOf(center, lang), type: center.type, icon: center.icon ? icon(id) : '' }, classes: 'center', position: { x: 0, y: 0 } }]
@@ -51,7 +63,7 @@ export default function EgoMap({ data, id, lang, onPick, wide }) {
     }
     const node = (other, key, e, pos) => {
       const n = data.byId.get(other)
-      els.push({ data: { id: other, label: nameOf(n, lang) + (e.qty > 1 && key.endsWith('ingredient') ? ` ×${e.qty}` : ''), type: n.type, icon: n.icon ? icon(n.id) : '' }, position: pos })
+      els.push({ data: { id: other, label: nameOf(n, lang) + (e.qty > 1 && /ingredient|requires|rewards/.test(key) ? ` ×${e.qty}` : ''), type: n.type, icon: n.icon ? icon(n.id) : '' }, position: pos })
       const out = key.startsWith('out:')
       els.push({ data: { id: `${key}-${other}`, source: out ? id : other, target: out ? other : id, kind: key.split(':')[1] } })
     }
@@ -103,7 +115,7 @@ export default function EgoMap({ data, id, lang, onPick, wide }) {
       y = 30; band([...slots.right, ...slots.bottom], 1)
     }
 
-    const cy = cytoscape({
+    cy = cytoscape({
       container: ref.current,
       elements: els,
       layout: { name: 'preset', fit: true, padding: wide ? 24 : 12 },
@@ -136,7 +148,9 @@ export default function EgoMap({ data, id, lang, onPick, wide }) {
       const bb = cy.elements().boundingBox(), z = Math.min(1.1, (ref.current.clientWidth - 24) / bb.w)
       ref.current.style.height = `${Math.ceil(bb.h * z + 24)}px`; cy.resize(); cy.fit(undefined, 12)
     }
-    return () => cy.destroy()
+    }
+    if (document.fonts?.ready) document.fonts.ready.then(build); else build()
+    return () => { dead = true; cy?.destroy() }
   }, [data, id, lang, onPick, wide])
   return <div className={`map${wide ? '' : ' narrow'}`} ref={ref} aria-label="Sơ đồ quan hệ" />
 }

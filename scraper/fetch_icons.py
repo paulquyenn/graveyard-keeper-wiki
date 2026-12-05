@@ -5,7 +5,7 @@ API = "https://graveyardkeeper.fandom.com/api.php"
 s = requests.Session(); s.headers["User-Agent"] = "GraveyardKeeperVN-Lookup/0.1 (non-commercial fan lookup site)"
 import sys; g = json.load(open("data/graph.json"))
 out = pathlib.Path("data/icons"); out.mkdir(parents=True, exist_ok=True)
-pages = {n["title"]: n["id"] for n in g["nodes"] if n["type"] != "tech"}
+pages = {n["title"]: n["id"] for n in g["nodes"] if n["type"] not in ("tech", "quest")}
 titles = list(pages); found = {}
 for i in range(0, len(titles), 50):
     d = s.get(API, params=dict(action="query", titles="|".join(titles[i:i+50]), prop="pageimages", pithumbsize=96,
