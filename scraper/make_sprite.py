@@ -12,6 +12,6 @@ for i, f in enumerate(src):
     sheet.paste(im, (x + (S - im.width) // 2, y + (S - im.height) // 2))
     index[f.stem] = i
 out = pathlib.Path("site/public/data"); out.mkdir(parents=True, exist_ok=True)
-sheet.save(out / "icons.png", optimize=True)
+sheet.save(out / "icons.webp", quality=88, method=6)
 json.dump({"size": S, "cols": cols, "index": index}, open(out / "icons.json", "w"), separators=(",", ":"))
-print(len(index), "icons ->", (out / "icons.png").stat().st_size // 1024, "KB")
+print(len(index), "icons ->", (out / "icons.webp").stat().st_size // 1024, "KB")

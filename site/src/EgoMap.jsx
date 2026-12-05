@@ -14,14 +14,15 @@ const SLOT = {
 }
 export const SLOT_LABEL = {
   'in:ingredient': 'Nguyên liệu', 'out:ingredient': 'Dùng để làm',
-  'in:crafted_at': 'Chế tại', 'out:crafted_at': 'Chế ra',
-  'in:unlocks': 'Mở khóa bởi', 'out:unlocks': 'Mở khóa',
-  'in:prereq': 'Cần học trước', 'out:prereq': 'Dẫn tới',
-  'in:sells': 'Bán bởi', 'in:buys': 'Mua bởi', 'out:sells': 'Bán', 'out:buys': 'Mua',
+  'in:crafted_at': 'Chế tại', 'out:crafted_at': 'Chế ra được',
+  'in:unlocks': 'Mở khóa bởi công nghệ', 'out:unlocks': 'Mở khóa',
+  'in:prereq': 'Cần học trước', 'out:prereq': 'Học tiếp được',
+  'in:sells': 'Mua được từ', 'in:buys': 'Bán được cho', 'out:sells': 'Bán', 'out:buys': 'Thu mua',
   'out:located_in': 'Ở tại', 'in:located_in': 'Có ở đây',
   'out:exit': 'Đi tới', 'in:exit': 'Đi tới',
 }
-const CAP = 21
+const CAP = 16
+const W = 168, H = 46, GAP_X = 186, GAP_Y = 58
 
 export function neighbours(data, id) {
   const groups = new Map()
@@ -35,72 +36,108 @@ export function neighbours(data, id) {
   return groups
 }
 
-export default function EgoMap({ data, id, lang, onPick }) {
+export default function EgoMap({ data, id, lang, onPick, wide }) {
   const ref = useRef(null)
   useEffect(() => {
     const center = data.byId.get(id)
     const groups = neighbours(data, id)
     const els = [{ data: { id, label: nameOf(center, lang), type: center.type, icon: center.icon ? icon(id) : '' }, classes: 'center', position: { x: 0, y: 0 } }]
-    const slots = { left: [], right: [], top: [], bottom: [] }
-    for (const [key, members] of groups) {
-      const slot = SLOT[key] || 'bottom'
-      for (const [other, e] of members) slots[slot].push({ other, key, e })
-    }
+    // Collect neighbours per slot, keeping each relation together and labelled.
+    const slots = { top: [], left: [], right: [], bottom: [] }
     const seen = new Set([id])
-    const place = (list, slot) => {
-      const uniq = list.filter((x) => !seen.has(x.other) && seen.add(x.other))
-      const shown = uniq.slice(0, CAP)
-      const vertical = slot === 'left' || slot === 'right'
-      const perCol = vertical ? 7 : 5
-      shown.forEach((x, i) => {
-        const n = data.byId.get(x.other)
-        const col = Math.floor(i / perCol), row = i % perCol
-        const count = Math.min(perCol, shown.length - col * perCol)
-        let pos
-        if (vertical) {
-          const dir = slot === 'left' ? -1 : 1
-          pos = { x: dir * (330 + col * 180), y: (row - (count - 1) / 2) * 62 }
-        } else {
-          const dir = slot === 'top' ? -1 : 1
-          pos = { x: (row - (count - 1) / 2) * 170, y: dir * (300 + col * 64) }
-        }
-        els.push({ data: { id: x.other, label: nameOf(n, lang) + (x.e.qty > 1 ? ` ×${x.e.qty}` : ''), type: n.type, icon: n.icon ? icon(n.id) : '' }, position: pos })
-        const fromCenter = x.key.startsWith('out:')
-        els.push({ data: { id: `${x.key}-${x.other}`, source: fromCenter ? id : x.other, target: fromCenter ? x.other : id, kind: x.e.type } })
-      })
-      if (uniq.length > CAP) {
-        const pos = vertical ? { x: (slot === 'left' ? -1 : 1) * 300, y: 4 * 62 } : { x: 0, y: (slot === 'top' ? -1 : 1) * 440 }
-        els.push({ data: { id: `more-${slot}`, label: `+${uniq.length - CAP} nữa (xem bảng bên cạnh)` }, classes: 'more', position: pos })
-      }
+    for (const [key, members] of groups) {
+      const list = [...members].filter(([o]) => !seen.has(o) && seen.add(o))
+      if (list.length) slots[SLOT[key] || 'bottom'].push({ key, list })
     }
-    for (const s of ['top', 'left', 'right', 'bottom']) place(slots[s], s)
+    const node = (other, key, e, pos) => {
+      const n = data.byId.get(other)
+      els.push({ data: { id: other, label: nameOf(n, lang) + (e.qty > 1 && key.endsWith('ingredient') ? ` ×${e.qty}` : ''), type: n.type, icon: n.icon ? icon(n.id) : '' }, position: pos })
+      const out = key.startsWith('out:')
+      els.push({ data: { id: `${key}-${other}`, source: out ? id : other, target: out ? other : id, kind: key.split(':')[1] } })
+    }
+    const label = (lid, text, pos, align) => els.push({ data: { id: lid, label: text }, classes: `glabel ${align || ''}`, position: pos })
+
+    if (wide) {
+      // Laptop: columns left/right of the centre, rows above/below.
+      for (const side of ['left', 'right']) {
+        const dir = side === 'left' ? -1 : 1
+        let col = 0
+        for (const g of slots[side]) {
+          const shown = g.list.slice(0, CAP), per = 7
+          const cols = Math.ceil(shown.length / per)
+          for (let c = 0; c < cols; c++) {
+            const part = shown.slice(c * per, c * per + per)
+            const x = dir * (290 + (col + c) * GAP_X)
+            if (c === 0) label(`l-${g.key}`, `${g.key === 'in:ingredient' || g.key === 'out:ingredient' ? '' : ''}${labelOf(g, lang)}`, { x, y: -((Math.min(per, shown.length) - 1) / 2) * GAP_Y - 40 })
+            part.forEach(([o, e], i) => node(o, g.key, e, { x, y: (i - (part.length - 1) / 2) * GAP_Y }))
+          }
+          if (g.list.length > CAP) label(`m-${g.key}`, `+${g.list.length - CAP} mục nữa ở bảng bên phải`, { x: dir * (290 + col * GAP_X), y: (Math.min(7, CAP) / 2) * GAP_Y + 10 }, 'more')
+          col += cols
+        }
+      }
+      for (const side of ['top', 'bottom']) {
+        const dir = side === 'top' ? -1 : 1
+        const all = slots[side].flatMap((g) => g.list.slice(0, 8).map(([o, e]) => ({ o, e, key: g.key })))
+        const per = 4, rows = Math.ceil(all.length / per)
+        for (let r = 0; r < rows; r++) {
+          const part = all.slice(r * per, r * per + per)
+          const y = dir * (200 + r * GAP_Y)
+          part.forEach((x, i) => node(x.o, x.key, x.e, { x: (i - (part.length - 1) / 2) * GAP_X, y }))
+        }
+        if (all.length) label(`l-${side}`, slots[side].map((g) => labelOf(g, lang)).join(' · '), { x: 0, y: dir * (200 + (dir < 0 ? (rows - 1) * GAP_Y : 0)) + (dir < 0 ? -40 : -40) })
+      }
+    } else {
+      // Phone: one column of bands, read top to bottom: top, left, CENTRE, right, bottom.
+      let y = 0
+      const band = (gs, dir) => {
+        for (const g of (dir < 0 ? [...gs].reverse() : gs)) {
+          const shown = g.list.slice(0, 10), rows = Math.ceil(shown.length / 2)
+          const h = rows * GAP_Y + 36
+          const y0 = dir < 0 ? y - h : y + 40
+          label(`l-${g.key}`, labelOf(g, lang) + (g.list.length > 10 ? ` (+${g.list.length - 10})` : ''), { x: 0, y: y0 + 4 })
+          shown.forEach(([o, e], i) => node(o, g.key, e, { x: (i % 2 ? 1 : -1) * 92 * (shown.length > 1 || i ? 1 : 0), y: y0 + 40 + Math.floor(i / 2) * GAP_Y }))
+          y = dir < 0 ? y0 - 20 : y0 + h - 10
+        }
+      }
+      y = -40; band([...slots.left, ...slots.top].reverse(), -1)
+      y = 30; band([...slots.right, ...slots.bottom], 1)
+    }
 
     const cy = cytoscape({
       container: ref.current,
       elements: els,
-      layout: { name: 'preset', fit: true, padding: 30 },
-      minZoom: 0.2, maxZoom: 2.5, wheelSensitivity: 0.25,
+      layout: { name: 'preset', fit: true, padding: wide ? 24 : 12 },
+      minZoom: 0.25, maxZoom: 2.2, wheelSensitivity: 0.25, autoungrabify: true,
       style: [
         { selector: 'node', style: {
-          'shape': 'round-rectangle', 'width': 150, 'height': 44, 'background-color': '#24281f',
+          'shape': 'round-rectangle', 'width': W, 'height': H, 'background-color': '#23271d',
           'border-width': 1.5, 'border-color': (n) => TYPES[n.data('type')]?.color || '#666',
-          'label': 'data(label)', 'color': '#e8e4d8', 'font-family': 'Be Vietnam Pro, sans-serif', 'font-size': 12,
-          'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'ellipsis', 'text-max-width': 100,
-          'text-margin-x': 14,
+          'label': 'data(label)', 'color': '#ece8dc', 'font-family': 'Be Vietnam Pro, sans-serif', 'font-size': 12.5,
+          'text-valign': 'center', 'text-halign': 'center', 'text-wrap': 'wrap', 'text-max-width': W - 54, 'line-height': 1.15,
+          'text-margin-x': 16, 'text-overflow-wrap': 'whitespace',
           'background-image': (n) => n.data('icon') || 'none', 'background-fit': 'none', 'background-width': 30, 'background-height': 30,
-          'background-position-x': 8, 'background-position-y': 7, 'background-clip': 'none',
+          'background-position-x': 8, 'background-position-y': 8, 'background-clip': 'none', 'background-image-smoothing': 'no',
         } },
-        { selector: 'node[icon = ""]', style: { 'text-margin-x': 0, 'text-max-width': 136 } },
-        { selector: 'node.center', style: { 'width': 200, 'height': 56, 'font-size': 15, 'font-weight': 600, 'border-width': 3, 'background-color': '#2f3527', 'text-max-width': 140, 'background-width': 38, 'background-height': 38, 'background-position-y': 9 } },
-        { selector: 'node.more', style: { 'background-opacity': 0, 'border-width': 0, 'color': '#9a9688', 'font-size': 11, 'width': 220, 'text-margin-x': 0, 'text-max-width': 220 } },
-        { selector: 'edge', style: { 'curve-style': 'bezier', 'width': 1.2, 'line-color': '#55594c', 'target-arrow-color': '#55594c', 'target-arrow-shape': 'triangle', 'arrow-scale': 0.8 } },
-        { selector: 'node:active, node.hover', style: { 'background-color': '#3a4230' } },
+        { selector: 'node[icon = ""]', style: { 'text-margin-x': 0, 'text-max-width': W - 20 } },
+        { selector: 'node.center', style: { 'width': 210, 'height': 60, 'font-size': 16, 'font-weight': 700, 'border-width': 3, 'background-color': '#323a27', 'text-max-width': 140, 'background-width': 40, 'background-height': 40, 'background-position-y': 10, 'text-margin-x': 20 } },
+        { selector: 'node.glabel', style: { 'background-opacity': 0, 'border-width': 0, 'color': '#c9a45c', 'font-size': 12, 'font-weight': 600, 'width': 300, 'height': 20, 'text-margin-x': 0, 'text-max-width': 300, 'events': 'no' } },
+        { selector: 'node.more', style: { 'color': '#9a9688', 'font-weight': 400 } },
+        { selector: 'edge', style: { 'curve-style': 'bezier', 'width': 1.1, 'line-color': '#4a5040', 'target-arrow-color': '#4a5040', 'target-arrow-shape': 'triangle', 'arrow-scale': 0.7, 'opacity': 0.8 } },
+        { selector: 'edge.hl', style: { 'line-color': '#c9a45c', 'target-arrow-color': '#c9a45c', 'width': 2, 'opacity': 1 } },
+        { selector: 'node.hover', style: { 'background-color': '#38402c', 'border-width': 2.5 } },
       ],
     })
     cy.on('tap', 'node', (ev) => { const nid = ev.target.id(); if (nid !== id && data.byId.has(nid)) onPick(nid) })
-    cy.on('mouseover', 'node', (ev) => { ev.target.addClass('hover'); ref.current.style.cursor = 'pointer' })
-    cy.on('mouseout', 'node', (ev) => { ev.target.removeClass('hover'); ref.current.style.cursor = '' })
+    cy.on('mouseover', 'node', (ev) => { if (!data.byId.has(ev.target.id())) return; ev.target.addClass('hover'); ev.target.connectedEdges().addClass('hl'); ref.current.style.cursor = 'pointer' })
+    cy.on('mouseout', 'node', (ev) => { ev.target.removeClass('hover'); ev.target.connectedEdges().removeClass('hl'); ref.current.style.cursor = '' })
+    if (!wide) {
+      // Phone: no pan/zoom (page scroll stays natural); the box grows to the drawing's height.
+      cy.userZoomingEnabled(false); cy.userPanningEnabled(false)
+      const bb = cy.elements().boundingBox(), z = Math.min(1.1, (ref.current.clientWidth - 24) / bb.w)
+      ref.current.style.height = `${Math.ceil(bb.h * z + 24)}px`; cy.resize(); cy.fit(undefined, 12)
+    }
     return () => cy.destroy()
-  }, [data, id, lang, onPick])
-  return <div className="map" ref={ref} aria-label="Sơ đồ quan hệ" />
+  }, [data, id, lang, onPick, wide])
+  return <div className={`map${wide ? '' : ' narrow'}`} ref={ref} aria-label="Sơ đồ quan hệ" />
 }
+const labelOf = (g) => SLOT_LABEL[g.key] || g.key

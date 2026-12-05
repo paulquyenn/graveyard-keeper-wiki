@@ -32,7 +32,7 @@ export async function loadData() {
   const [g, sp] = await Promise.all([fetch('data/graph.json').then((r) => r.json()), fetch('data/icons.json').then((r) => r.json()).catch(() => null)])
   if (sp) {
     sprite = sp
-    sheet = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = 'data/icons.png' })
+    sheet = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = 'data/icons.webp' })
   }
   for (const n of g.nodes) n.icon = sprite && sprite.index[n.id] !== undefined ? 1 : 0
   // Phase 1: base game only. DLC content is kept in the data and switched on in a later phase.

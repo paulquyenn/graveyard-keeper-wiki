@@ -3,103 +3,149 @@ import { icon, loadData, TYPES, TREES, POINTS, nameOf, subName, fold } from './d
 import EgoMap, { neighbours, SLOT_LABEL } from './EgoMap.jsx'
 
 const T = {
-  vi: { search: 'Tìm vật phẩm, bàn chế tạo, công nghệ, NPC… (gõ không dấu cũng được)', map: 'Sơ đồ', tree: 'Cây chế tạo', unlock: 'Đường mở khóa',
-        wiki: 'Xem trên wiki gốc', how: 'Cách làm', none: 'Chưa có dữ liệu', home: 'Trang chủ', machine: 'Tên tiếng Việt là bản dịch nháp, chưa duyệt', raw: 'Tổng nguyên liệu thô', at: 'tại', time: 'thời gian', alt: 'cách khác', points: 'Điểm nghiên cứu khi nghiên cứu', cost: 'Giá gốc', total: 'Tổng điểm cần để mở khóa' },
-  en: { search: 'Search items, workstations, technologies, NPCs…', map: 'Map', tree: 'Crafting tree', unlock: 'Unlock path',
-        wiki: 'View on the original wiki', how: 'How to make', none: 'No data yet', home: 'Home', machine: '', raw: 'Total raw materials', at: 'at', time: 'time', alt: 'alternatives', points: 'Tech points from studying', cost: 'Base price', total: 'Total points to unlock' },
+  vi: { search: 'Tìm vật phẩm, bàn, công nghệ, NPC… (gõ không dấu cũng được)', info: 'Thông tin', map: 'Sơ đồ', tree: 'Cây chế tạo', unlock: 'Mở khóa',
+        wiki: 'Xem trên wiki gốc', how: 'Cách làm', none: 'Chưa có dữ liệu', machine: 'Tên tiếng Việt là bản dịch nháp, có thể chưa sát với tên trong game', raw: 'Tổng nguyên liệu thô', at: 'tại', alt: 'cách khác', points: 'Điểm khi nghiên cứu', cost: 'Giá gốc', total: 'Tổng điểm cần để mở khóa', recent: 'Xem gần đây', browse: 'Duyệt theo loại', all: 'Tất cả', more: 'Xem thêm', less: 'Thu gọn', trail: 'Đã xem' },
+  en: { search: 'Search items, workstations, technologies, NPCs…', info: 'Info', map: 'Map', tree: 'Crafting tree', unlock: 'Unlock',
+        wiki: 'View on the original wiki', how: 'How to make', none: 'No data yet', machine: '', raw: 'Total raw materials', at: 'at', alt: 'alternatives', points: 'Points when studied', cost: 'Base price', total: 'Total points to unlock', recent: 'Recently viewed', browse: 'Browse by type', all: 'All', more: 'Show more', less: 'Show less', trail: 'Visited' },
 }
-const pts = (p) => Object.entries(p || {}).map(([k, v]) => <span key={k} className={`pt pt-${k}`} title={POINTS[k]}>{v}</span>)
+const pts = (p) => Object.entries(p || {}).map(([k, v]) => <span key={k} className={`pt pt-${k}`} title={`Điểm ${POINTS[k] || k}`}>{v}</span>)
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} } }
 
 function useRoute() {
   const parse = () => {
     const [path, q] = location.hash.replace(/^#\/?/, '').split('?')
     const [kind, id] = path.split('/')
-    return { kind: kind || 'home', id, view: new URLSearchParams(q).get('view') || 'map' }
+    return { kind: kind || 'home', id, view: new URLSearchParams(q).get('view') }
   }
   const [r, setR] = useState(parse)
   useEffect(() => { const f = () => { setR(parse()); window.scrollTo(0, 0) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   return r
 }
-const go = (id, view) => { location.hash = `/n/${id}${view && view !== 'map' ? `?view=${view}` : ''}` }
+const go = (id) => { location.hash = `/n/${id}` }
+const useWide = () => {
+  const q = '(min-width: 900px)'
+  const [w, setW] = useState(() => matchMedia(q).matches)
+  useEffect(() => { const m = matchMedia(q); const f = () => setW(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, [])
+  return w
+}
+
+function Icon({ n, size = 24 }) {
+  const src = n.icon ? icon(n.id) : null
+  return src ? <img className="ic" src={src} alt="" width={size} height={size} /> : <span className="dot" style={{ '--c': TYPES[n.type].color }} />
+}
 
 function Chip({ data, id, lang, qty, note }) {
   const n = data.byId.get(id)
   if (!n) return null
   return (
-    <a className="chip" href={`#/n/${id}`} style={{ '--c': TYPES[n.type].color }}>
-      {n.icon ? <img src={icon(id)} alt="" loading="lazy" /> : <span className="dot" />}
+    <a className="chip" href={`#/n/${id}`} style={{ '--c': TYPES[n.type].color }} title={subName(n, lang) || ''}>
+      <Icon n={n} />
       <span>{qty ? <b>{qty}× </b> : null}{nameOf(n, lang)}{note ? <small> {note}</small> : null}</span>
     </a>
   )
 }
 
-function Search({ data, lang, autoFocus }) {
+function Search({ data, lang, big }) {
   const [q, setQ] = useState('')
   const [hi, setHi] = useState(0)
+  const [open, setOpen] = useState(false)
   const inp = useRef(null)
-  const res = useMemo(() => (q.trim() ? data.search.search(fold(q)).slice(0, 12).map((r) => data.byId.get(r.id)) : []), [q, data])
+  const res = useMemo(() => {
+    const s = q.trim()
+    if (!s) return []
+    let r = data.search.search(fold(s))
+    if (!r.length) r = data.search.search(fold(s), { combineWith: 'OR' })
+    return r.slice(0, 10).map((x) => data.byId.get(x.id))
+  }, [q, data])
   useEffect(() => {
-    const k = (e) => { if (e.key === '/' && document.activeElement !== inp.current) { e.preventDefault(); inp.current.focus() } }
+    const k = (e) => { if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); inp.current.focus() } }
     addEventListener('keydown', k); return () => removeEventListener('keydown', k)
   }, [])
-  const pick = (n) => { setQ(''); inp.current.blur(); go(n.id) }
+  const pick = (n) => { setQ(''); setOpen(false); inp.current.blur(); go(n.id) }
   return (
-    <div className="search">
-      <input ref={inp} value={q} autoFocus={autoFocus} placeholder={T[lang].search} aria-label="Tìm kiếm"
-        onChange={(e) => { setQ(e.target.value); setHi(0) }}
+    <div className={`search${big ? ' big' : ''}`} role="search">
+      <svg className="mag" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+      <input ref={inp} id={big ? 'q-home' : 'q'} value={q} placeholder={T[lang].search} aria-label="Tìm kiếm" autoComplete="off" enterKeyHint="search"
+        onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={(e) => { setQ(e.target.value); setHi(0); setOpen(true) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min(h + 1, res.length - 1)) }
           if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)) }
           if (e.key === 'Enter' && res[hi]) pick(res[hi])
-          if (e.key === 'Escape') setQ('')
+          if (e.key === 'Escape') { setQ(''); inp.current.blur() }
         }} />
-      {res.length > 0 && (
+      {q && <button className="clear" aria-label="Xóa" onMouseDown={(e) => { e.preventDefault(); setQ(''); inp.current.focus() }}>×</button>}
+      {!big && <kbd className="hint">/</kbd>}
+      {open && q.trim() && (
         <ul className="results">
           {res.map((n, i) => (
             <li key={n.id} className={i === hi ? 'on' : ''} onMouseDown={() => pick(n)} onMouseEnter={() => setHi(i)}>
-              {n.icon ? <img src={icon(n.id)} alt="" /> : <span className="dot" style={{ background: TYPES[n.type].color }} />}
+              <Icon n={n} size={32} />
               <span className="nm">{nameOf(n, lang)}{subName(n, lang) && <small>{subName(n, lang)}</small>}</span>
               <span className="ty" style={{ color: TYPES[n.type].color }}>{TYPES[n.type][lang]}{n.tree ? ` · ${lang === 'vi' ? TREES[n.tree] : n.tree}` : ''}</span>
             </li>
           ))}
+          {res.length === 0 && <li className="empty">Không tìm thấy “{q}”. Thử gõ tên tiếng Anh, hoặc một từ ngắn hơn.</li>}
         </ul>
       )}
-      {q.trim() && res.length === 0 && <ul className="results"><li className="empty">Không tìm thấy “{q}”.</li></ul>}
     </div>
   )
 }
 
+// Recipes grouped by workstation, so Furnace I/II/III variants read as one block each.
 function Recipes({ data, list, lang }) {
   const t = T[lang]
+  const [all, setAll] = useState(false)
   if (!list?.length) return null
+  const groups = new Map()
+  for (const r of list) { const k = r.station || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r) }
+  const entries = [...groups]
+  const shown = all ? entries : entries.slice(0, 3)
   return (
-    <ul className="recipes">
-      {list.map((r, i) => (
-        <li key={i}>
-          <div className="rhead">
-            {r.station ? <>{t.at} <Chip data={data} id={r.station} lang={lang} /></> : <span className="muted">{r.build ? 'Chi phí xây' : 'Không rõ bàn'}</span>}
-            {r.time && <span className="muted"> · {t.time} {r.time}</span>}
-            {r.qty > 1 && <span className="muted"> · ra {r.qty}</span>}
-          </div>
-          <div className="chips">{r.inputs.map((x) => <Chip key={x.item} data={data} id={x.item} qty={x.qty} lang={lang} />)}</div>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="recipes">
+        {shown.map(([st, rs]) => (
+          <li key={st}>
+            <div className="rhead">{st ? <>{t.at} <Chip data={data} id={st} lang={lang} /></> : <span className="muted">{rs[0].build ? 'Chi phí xây' : 'Không ghi bàn chế tạo'}</span>}</div>
+            {rs.map((r, i) => (
+              <div className="rrow" key={i}>
+                <div className="chips">{r.inputs.map((x) => <Chip key={x.item} data={data} id={x.item} qty={x.qty} lang={lang} />)}</div>
+                <div className="rmeta">{r.qty > 1 && <span>ra {r.qty}</span>}{r.time && <span>⏱ {r.time}</span>}</div>
+              </div>
+            ))}
+          </li>
+        ))}
+      </ul>
+      {entries.length > 3 && <button className="more" onClick={() => setAll(!all)}>{all ? t.less : `${t.more} (${entries.length - 3})`}</button>}
+    </>
   )
 }
 
+function ChipGroup({ data, members, lang, qtyOut }) {
+  const [all, setAll] = useState(false)
+  const list = [...members]
+  const shown = all ? list : list.slice(0, 14)
+  return (
+    <>
+      <div className="chips">{shown.map(([id, e]) => <Chip key={id} data={data} id={id} lang={lang} qty={qtyOut ? e.qty : null} />)}</div>
+      {list.length > 14 && <button className="more" onClick={() => setAll(!all)}>{all ? T[lang].less : `${T[lang].more} (${list.length - 14})`}</button>}
+    </>
+  )
+}
+
+const ORDER = ['in:unlocks', 'in:prereq', 'out:crafted_at', 'out:prereq', 'out:unlocks', 'out:ingredient', 'in:sells', 'in:buys', 'out:sells', 'out:buys', 'out:located_in', 'in:located_in', 'out:exit', 'in:exit']
 function Detail({ data, n, lang }) {
   const t = T[lang]
   const groups = neighbours(data, n.id)
   const recipes = (data.recipesOf.get(n.id) || []).filter((r) => !r.build)
   const build = (data.recipesOf.get(n.id) || []).filter((r) => r.build)
-  const skip = new Set(['in:ingredient', 'in:crafted_at'])
+  const keys = [...groups.keys()].filter((k) => k !== 'in:ingredient' && k !== 'in:crafted_at').sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))
   return (
-    <aside className="detail">
+    <div className="detail">
       <div className="dhead">
-        {n.icon && <img src={icon(n.id)} alt="" />}
+        {n.icon ? <img src={icon(n.id)} alt="" /> : <span className="bigdot" style={{ background: TYPES[n.type].color }} />}
         <div>
-          <div className="type" style={{ color: TYPES[n.type].color }}>{TYPES[n.type][lang]}{n.tree ? ` · ${lang === 'vi' ? 'Cây ' + TREES[n.tree] : n.tree + ' tree'}` : ''}{n.category ? ` · ${n.category}` : ''}</div>
+          <div className="type" style={{ color: TYPES[n.type].color }}>{TYPES[n.type][lang]}{n.tree ? ` · ${lang === 'vi' ? 'Cây ' + TREES[n.tree] : n.tree + ' tree'}` : ''}</div>
           <h1>{nameOf(n, lang)}</h1>
           {subName(n, lang) && <div className="en">{subName(n, lang)}</div>}
         </div>
@@ -108,27 +154,26 @@ function Detail({ data, n, lang }) {
         {n.techpoints && Object.keys(n.techpoints).length > 0 && <><dt>{n.type === 'tech' ? 'Chi phí nghiên cứu' : t.points}</dt><dd>{pts(n.techpoints)}</dd></>}
         {n.requirement && <><dt>Điều kiện</dt><dd>{n.requirement}</dd></>}
         {n.cost && <><dt>{t.cost}</dt><dd>{n.cost}</dd></>}
-        {n.stack && <><dt>Số lượng tối đa mỗi ô</dt><dd>{n.stack}</dd></>}
         {n.role && <><dt>Vai trò</dt><dd>{n.role}</dd></>}
         {n.vendor && <><dt>Buôn bán</dt><dd>{n.vendor}</dd></>}
         {n.footprint && <><dt>Kích thước</dt><dd>{n.footprint}</dd></>}
+        {n.stack && <><dt>Xếp tối đa</dt><dd>{n.stack} / ô</dd></>}
       </dl>
-      {n.summary && <p className="summary" lang="en">{n.summary}</p>}
       {build.length > 0 && <section><h2>Chi phí xây dựng</h2><Recipes data={data} list={build} lang={lang} /></section>}
       {recipes.length > 0 && <section><h2>{t.how} <span className="count">{recipes.length}</span></h2><Recipes data={data} list={recipes} lang={lang} /></section>}
-      {[...groups].filter(([k]) => !skip.has(k)).map(([k, m]) => (
+      {!recipes.length && n.type === 'item' && n.raw && <p className="note">Nguyên liệu thô: thu thập, khai thác hoặc trồng, không chế tạo.</p>}
+      {keys.map((k) => (
         <section key={k}>
-          <h2>{SLOT_LABEL[k] || k} <span className="count">{m.size}</span></h2>
-          <div className="chips">{[...m].map(([id, e]) => <Chip key={id} data={data} id={id} lang={lang} qty={k === 'out:ingredient' ? e.qty : null} />)}</div>
+          <h2>{SLOT_LABEL[k] || k} <span className="count">{groups.get(k).size}</span></h2>
+          <ChipGroup data={data} members={groups.get(k)} lang={lang} qtyOut={k === 'out:ingredient'} />
         </section>
       ))}
-      {n.url && <p className="src"><a href={n.url} target="_blank" rel="noreferrer">{t.wiki} ↗</a></p>}
-      {lang === 'vi' && n.vi && <p className="muted small">{t.machine}.</p>}
-    </aside>
+      {n.summary && <details className="summary"><summary>Mô tả trên wiki (tiếng Anh)</summary><p lang="en">{n.summary}</p></details>}
+      <p className="src">{n.url && <a href={n.url} target="_blank" rel="noreferrer">{t.wiki} ↗</a>}{lang === 'vi' && n.vi && <span className="muted small"> · {t.machine}</span>}</p>
+    </div>
   )
 }
 
-// ---- crafting tree: expand the first recipe of each item down to raw materials ----
 function pickRecipe(data, id) {
   const rs = (data.recipesOf.get(id) || []).filter((r) => !r.build || data.byId.get(id).type === 'workstation')
   return rs.find((r) => r.build) || rs.find((r) => r.time) || rs[0]
@@ -144,25 +189,26 @@ function CraftTree({ data, id, lang }) {
     return { iid, qty, r, alts: (data.recipesOf.get(iid) || []).length - 1, kids: r.inputs.map((x) => walk(x.item, x.qty * times, p, depth + 1)) }
   }
   const root = walk(id, 1, new Set(), 0)
-  if (!root.r) return <p className="muted pad">{t.none}: vật phẩm này không chế tạo được (thu thập, mua hoặc rơi ra).</p>
+  if (!root.r) return <p className="muted pad">Mục này không chế tạo được: thu thập, mua hoặc rơi ra.</p>
   const Node = ({ x, top }) => (
     <li>
-      <Chip data={data} id={x.iid} lang={lang} qty={top ? null : x.qty} note={x.r?.station ? `— ${t.at} ${nameOf(data.byId.get(x.r.station), lang)}` : ''} />
-      {x.alts > 0 && <small className="muted"> ({x.alts} {t.alt})</small>}
+      <Chip data={data} id={x.iid} lang={lang} qty={top ? null : x.qty} />
+      {x.r?.station && <small className="muted"> {t.at} {nameOf(data.byId.get(x.r.station), lang)}</small>}
+      {x.alts > 0 && <small className="muted"> · {x.alts} {t.alt}</small>}
       {x.kids && <ul>{x.kids.map((k, i) => <Node key={i} x={k} />)}</ul>}
     </li>
   )
   return (
     <div className="pad">
-      <ul className="tree"><Node x={root} top /></ul>
       <h2>{t.raw}</h2>
       <div className="chips">{[...raw].sort((a, b) => b[1] - a[1]).map(([iid, q]) => <Chip key={iid} data={data} id={iid} qty={q} lang={lang} />)}</div>
-      <p className="muted small">Mỗi bước dùng công thức đầu tiên trên wiki; mở từng vật phẩm để xem các cách khác.</p>
+      <h2>Các bước</h2>
+      <ul className="tree"><Node x={root} top /></ul>
+      <p className="muted small">Mỗi bước dùng công thức đầu tiên trên wiki. Mở từng mục để xem các cách khác.</p>
     </div>
   )
 }
 
-// ---- unlock path: techs that unlock this, and their prerequisite chain ----
 function UnlockPath({ data, id, lang }) {
   const t = T[lang]
   const n = data.byId.get(id)
@@ -179,47 +225,83 @@ function UnlockPath({ data, id, lang }) {
   for (const tid of order) for (const [k, v] of Object.entries(data.byId.get(tid).techpoints || {})) total[k] = (total[k] || 0) + v
   return (
     <div className="pad">
-      <p>{t.total}: {pts(total)}</p>
+      <p className="total">{t.total}: {Object.keys(total).length ? pts(total) : <span className="muted">miễn phí</span>}</p>
       <ol className="path">
         {order.map((tid) => {
           const tn = data.byId.get(tid)
-          return <li key={tid}><Chip data={data} id={tid} lang={lang} /> <span className="muted small">{lang === 'vi' ? TREES[tn.tree] : tn.tree}</span> {pts(tn.techpoints)} {tn.requirement && <span className="muted small">— {tn.requirement}</span>}</li>
+          return <li key={tid}><Chip data={data} id={tid} lang={lang} /> {pts(tn.techpoints)}<div className="muted small">{lang === 'vi' ? 'Cây ' + TREES[tn.tree] : tn.tree}{tn.requirement ? ` · ${tn.requirement}` : ''}</div></li>
         })}
       </ol>
-      <p className="muted small">Học theo thứ tự từ trên xuống.</p>
+      <p className="muted small">Học từ trên xuống. Điểm: <span className="pt pt-red">đỏ</span> <span className="pt pt-green">xanh lá</span> <span className="pt pt-blue">xanh dương</span></p>
     </div>
   )
 }
 
-function Home({ data, lang }) {
+function Browse({ data, lang, type }) {
+  const [f, setF] = useState('')
+  const list = useMemo(() => {
+    const ff = fold(f.trim())
+    return data.nodes.filter((n) => n.type === type && (!ff || fold(n.vi || '').includes(ff) || fold(n.title).includes(ff)))
+      .sort((a, b) => nameOf(a, lang).localeCompare(nameOf(b, lang), 'vi'))
+  }, [data, type, f, lang])
+  const groups = new Map()
+  for (const n of list) { const k = type === 'tech' ? (lang === 'vi' ? TREES[n.tree] : n.tree) : fold(nameOf(n, lang))[0]?.toUpperCase() || '#'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n) }
+  return (
+    <main className="browse">
+      <nav className="typetabs">{Object.entries(TYPES).map(([k, v]) => <a key={k} href={`#/list/${k}`} className={k === type ? 'on' : ''} style={{ '--c': v.color }}>{v[lang]}</a>)}</nav>
+      <input className="filter" id="filter" value={f} onChange={(e) => setF(e.target.value)} placeholder={`Lọc ${TYPES[type][lang].toLowerCase()}…`} aria-label="Lọc" />
+      <p className="muted small">{list.length} mục</p>
+      {[...groups].map(([k, ns]) => (
+        <section key={k}><h2>{k}</h2><div className="chips">{ns.map((n) => <Chip key={n.id} data={data} id={n.id} lang={lang} />)}</div></section>
+      ))}
+    </main>
+  )
+}
+
+function Home({ data, lang, recent }) {
   const counts = {}
   for (const n of data.nodes) counts[n.type] = (counts[n.type] || 0) + 1
-  const trees = Object.keys(TREES).filter((tr) => data.nodes.some((n) => n.tree === tr))
-  const starters = ['iron-ingot', 'furnace', 'nails', 'flitch', 'beer', 'corpse', 'gerry', 'krezvold', 'the-concept-of-wood-tech', 'graveyard'].filter((i) => data.byId.has(i))
+  const starters = ['iron-ingot', 'furnace', 'nails', 'flitch', 'beer', 'corpse', 'gerry', 'krezvold', 'the-graveyard'].filter((i) => data.byId.has(i))
   return (
     <main className="home">
       <section className="hero">
         <h1>Sổ tay Người giữ mộ</h1>
-        <p>Tra cứu mọi thứ trong <b>Graveyard Keeper</b>: thứ gì làm từ gì, chế ở bàn nào, cần nghiên cứu công nghệ gì, ai bán. Mỗi kết quả là một sơ đồ, bấm vào nút bất kỳ để đi tiếp.</p>
-        <Search data={data} lang={lang} autoFocus />
-        <div className="chips center">{starters.map((i) => <Chip key={i} data={data} id={i} lang={lang} />)}</div>
+        <p>Tra nhanh mọi thứ trong <b>Graveyard Keeper</b>: làm từ gì, chế ở bàn nào, cần học công nghệ gì, ai bán. Bấm vào bất kỳ ô nào để đi tiếp.</p>
+        <Search data={data} lang={lang} big />
+        <div className="chips center"><span className="muted small">Thử:</span>{starters.map((i) => <Chip key={i} data={data} id={i} lang={lang} />)}</div>
       </section>
-      <section className="cats">
-        {Object.entries(TYPES).map(([k, v]) => (
-          <div key={k} className="cat" style={{ '--c': v.color }}><b>{counts[k] || 0}</b><span>{v[lang]}</span></div>
-        ))}
+      {recent.length > 0 && (
+        <section><h2>{T[lang].recent}</h2><div className="chips">{recent.filter((i) => data.byId.has(i)).map((i) => <Chip key={i} data={data} id={i} lang={lang} />)}</div></section>
+      )}
+      <section>
+        <h2>{T[lang].browse}</h2>
+        <div className="cats">
+          {Object.entries(TYPES).map(([k, v]) => (
+            <a key={k} href={`#/list/${k}`} className="cat" style={{ '--c': v.color }}><b>{counts[k] || 0}</b><span>{v[lang]}</span></a>
+          ))}
+        </div>
       </section>
       <section>
         <h2>Cây công nghệ</h2>
         <div className="trees">
-          {trees.map((tr) => (
-            <details key={tr} className="treebox">
-              <summary>{lang === 'vi' ? TREES[tr] : tr} <span className="muted">{data.nodes.filter((n) => n.tree === tr).length}</span></summary>
-              <div className="chips">{data.nodes.filter((n) => n.tree === tr && !(data.inc.get(n.id) || []).some((e) => e.type === 'prereq')).map((n) => <Chip key={n.id} data={data} id={n.id} lang={lang} note="(gốc)" />)}
-                {data.nodes.filter((n) => n.tree === tr && (data.inc.get(n.id) || []).some((e) => e.type === 'prereq')).map((n) => <Chip key={n.id} data={data} id={n.id} lang={lang} />)}</div>
-            </details>
-          ))}
+          {Object.keys(TREES).filter((tr) => data.nodes.some((n) => n.tree === tr)).map((tr) => {
+            const roots = data.nodes.filter((n) => n.tree === tr && !(data.inc.get(n.id) || []).some((e) => e.type === 'prereq'))
+            return (
+              <div key={tr} className="treebox">
+                <b>{lang === 'vi' ? TREES[tr] : tr}</b> <span className="muted small">{data.nodes.filter((n) => n.tree === tr).length} công nghệ</span>
+                <div className="chips">{roots.slice(0, 4).map((n) => <Chip key={n.id} data={data} id={n.id} lang={lang} />)}</div>
+              </div>
+            )
+          })}
         </div>
+      </section>
+      <section className="howto">
+        <h2>Cách dùng</h2>
+        <ol>
+          <li>Gõ tên vào ô tìm kiếm, tiếng Việt có dấu, không dấu hay tiếng Anh đều được. Bấm <kbd>/</kbd> để tìm nhanh từ bất kỳ trang nào.</li>
+          <li><b>Sơ đồ</b>: nguyên liệu bên trái, thứ làm ra bên phải, bàn và công nghệ ở trên, NPC và địa điểm ở dưới.</li>
+          <li><b>Cây chế tạo</b>: tổng nguyên liệu thô cần gom. <b>Mở khóa</b>: các công nghệ phải học theo thứ tự.</li>
+        </ol>
       </section>
     </main>
   )
@@ -228,49 +310,67 @@ function Home({ data, lang }) {
 export default function App() {
   const [data, setData] = useState(null)
   const [err, setErr] = useState(null)
-  const [lang, setLang] = useState(() => { try { return localStorage.getItem('lang') || 'vi' } catch { return 'vi' } })
+  const [lang, setLang] = useState(() => store.get('lang', 'vi'))
+  const [recent, setRecent] = useState(() => store.get('recent', []))
+  const [trail, setTrail] = useState([])
   const route = useRoute()
+  const wide = useWide()
   useEffect(() => { loadData().then(setData, setErr) }, [])
-  useEffect(() => { try { localStorage.setItem('lang', lang) } catch {} ; document.documentElement.lang = lang }, [lang])
-  const onPick = useCallback((id) => go(id), [])
+  useEffect(() => { store.set('lang', lang); document.documentElement.lang = lang }, [lang])
   const n = data && route.kind === 'n' ? data.byId.get(route.id) : null
+  useEffect(() => {
+    if (!n) return
+    setRecent((r) => { const x = [n.id, ...r.filter((i) => i !== n.id)].slice(0, 12); store.set('recent', x); return x })
+    setTrail((tr) => { const i = tr.indexOf(n.id); return i >= 0 ? tr.slice(0, i + 1) : [...tr, n.id].slice(-6) })
+  }, [n])
   useEffect(() => { document.title = n ? `${nameOf(n, lang)} – Sổ tay Graveyard Keeper` : 'Sổ tay Graveyard Keeper – tra cứu dạng mindmap' }, [n, lang])
+  const onPick = useCallback((id) => go(id), [])
+  const views = wide ? ['map', 'tree', 'unlock'] : ['info', 'map', 'tree', 'unlock']
+  const view = views.includes(route.view) ? route.view : views[0]
+  const canCraft = n && (data.recipesOf.get(n.id) || []).length > 0
+  const canUnlock = n && (n.type === 'tech' || (data.inc.get(n.id) || []).some((e) => e.type === 'unlocks'))
   return (
     <div className="app">
       <header>
-        <a href="#/" className="logo"><img src="favicon.svg" alt="" /> <span>Sổ tay <b>Graveyard Keeper</b></span></a>
+        <a href="#/" className="logo" aria-label="Trang chủ"><img src="favicon.svg" alt="" /> <span>Sổ tay <b>Graveyard Keeper</b></span></a>
         {data && route.kind !== 'home' && <Search data={data} lang={lang} />}
-        <div className="lang">
+        <div className="lang" role="group" aria-label="Ngôn ngữ">
           <button className={lang === 'vi' ? 'on' : ''} onClick={() => setLang('vi')}>VI</button>
           <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
         </div>
       </header>
-      {err && <p className="pad">Không tải được dữ liệu.</p>}
-      {!data && !err && <p className="pad muted">Đang tải dữ liệu…</p>}
-      {data && route.kind === 'home' && <Home data={data} lang={lang} />}
+      {err && <p className="pad">Không tải được dữ liệu. Thử tải lại trang.</p>}
+      {!data && !err && <div className="loading"><span className="spin" /> Đang tải dữ liệu…</div>}
+      {data && route.kind === 'home' && <Home data={data} lang={lang} recent={recent} />}
+      {data && route.kind === 'list' && TYPES[route.id] && <Browse data={data} lang={lang} type={route.id} />}
       {data && route.kind === 'n' && !n && <p className="pad">Không tìm thấy mục này. <a href="#/">Về trang chủ</a></p>}
       {n && (
         <main className="node">
-          <div className="left">
-            <nav className="tabs">
-              {['map', 'tree', 'unlock'].map((v) => (
-                <a key={v} href={`#/n/${n.id}${v === 'map' ? '' : `?view=${v}`}`} className={route.view === v ? 'on' : ''}>{T[lang][v]}</a>
-              ))}
+          {trail.length > 1 && (
+            <nav className="trail" aria-label={T[lang].trail}>
+              {trail.map((id, i) => <span key={id}>{i > 0 && <i>›</i>}{id === n.id ? <b>{nameOf(data.byId.get(id), lang)}</b> : <a href={`#/n/${id}`}>{nameOf(data.byId.get(id), lang)}</a>}</span>)}
             </nav>
-            {route.view === 'map' && <EgoMap data={data} id={n.id} lang={lang} onPick={onPick} />}
-            {route.view === 'tree' && <CraftTree data={data} id={n.id} lang={lang} />}
-            {route.view === 'unlock' && <UnlockPath data={data} id={n.id} lang={lang} />}
-            {route.view === 'map' && (
-              <div className="legend">{Object.entries(TYPES).map(([k, v]) => <span key={k}><i style={{ background: v.color }} />{v[lang]}</span>)}
-                <span className="muted">Trái: nguyên liệu · Phải: làm ra / mở khóa · Trên: bàn, công nghệ · Dưới: NPC, địa điểm</span></div>
-            )}
+          )}
+          <div className="cols">
+            <div className="left">
+              <nav className="tabs">
+                {views.map((v) => {
+                  const off = (v === 'tree' && !canCraft) || (v === 'unlock' && !canUnlock)
+                  return <a key={v} href={`#/n/${n.id}?view=${v}`} className={`${view === v ? 'on' : ''}${off ? ' off' : ''}`}>{T[lang][v]}</a>
+                })}
+              </nav>
+              {view === 'info' && <Detail data={data} n={n} lang={lang} />}
+              {view === 'map' && <EgoMap data={data} id={n.id} lang={lang} onPick={onPick} wide={wide} />}
+              {view === 'tree' && <CraftTree data={data} id={n.id} lang={lang} />}
+              {view === 'unlock' && <UnlockPath data={data} id={n.id} lang={lang} />}
+            </div>
+            {wide && <aside className="side"><Detail data={data} n={n} lang={lang} /></aside>}
           </div>
-          <Detail data={data} n={n} lang={lang} />
         </main>
       )}
       <footer>
-        Dữ liệu từ <a href="https://graveyardkeeper.fandom.com/wiki/" target="_blank" rel="noreferrer">Graveyard Keeper Wiki</a> (Fandom), giấy phép <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/" target="_blank" rel="noreferrer">CC BY-NC-SA</a>; bản dịch tiếng Việt chia sẻ theo cùng giấy phép.
-        Hình ảnh trong game © Lazy Bear Games / tinyBuild, dùng để tham khảo. Trang phi lợi nhuận, không liên kết với nhà phát triển. Hiện có nội dung game gốc; DLC sẽ được bổ sung sau.
+        Dữ liệu từ <a href="https://graveyardkeeper.fandom.com/wiki/" target="_blank" rel="noreferrer">Graveyard Keeper Wiki</a> (Fandom), giấy phép <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/" target="_blank" rel="noreferrer">CC BY-NC-SA</a>. Bản dịch tiếng Việt chia sẻ theo cùng giấy phép.
+        Hình ảnh trong game © Lazy Bear Games / tinyBuild. Trang phi lợi nhuận, không liên kết với nhà phát triển. Hiện có nội dung game gốc, DLC sẽ bổ sung sau. <a href="https://github.com/paulquyenn/graveyard-keeper-wiki" target="_blank" rel="noreferrer">Mã nguồn</a>
       </footer>
     </div>
   )
