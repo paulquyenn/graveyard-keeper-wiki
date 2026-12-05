@@ -107,29 +107,3 @@ section.big.need { border-left: 3px solid var(--accent); } section.big.use { bor
 section.big .ico { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--panel2); font-size: 13px; }
 .sub h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 12px 0 8px; }
 section.big p { margin: 8px 0 0; font-size: 14px; }
-body.noscroll { overflow: hidden; }
-/* Quick view */
-.peek-bg { position: fixed; inset: 0; z-index: 50; background: #000a; display: grid; place-items: center; padding: 16px; animation: fade .15s; }
-.peek { width: min(600px, 100%); max-height: min(86vh, 900px); display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 20px 60px #000c; overflow: hidden; }
-.phead { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.phead .ic { width: 40px; height: 40px; }
-.pt-name { flex: 1; min-width: 0; display: flex; flex-direction: column; } .pt-name .type { font-size: 12px; } .pt-name b { font-size: 18px; } .pt-name small { color: var(--muted); font-size: 13px; }
-.pbtn { flex: none; width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
-.pbtn:hover { border-color: var(--accent); }
-.pbody { overflow: auto; padding: 0 14px 16px; overscroll-behavior: contain; }
-.pbody section.big:first-child { margin-top: 14px; }
-.pfoot { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 14px; border-top: 1px solid var(--line); background: var(--panel); }
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); font-size: 14px; font-weight: 600; }
-.btn:hover { border-color: var(--accent); text-decoration: none; }
-.btn.primary { background: var(--accent); color: #1b1a12; border-color: var(--accent); }
-@keyframes fade { from { opacity: 0 } }
-@media (max-width: 600px) {
-  .peek-bg { place-items: end stretch; padding: 0; }
-  .peek { width: 100%; max-height: 88vh; border-radius: 16px 16px 0 0; border-bottom: 0; }
-  .pfoot .btn { flex: 1; }
-}
-@media (min-width: 900px) {
-  .peek { width: min(980px, 100%); }
-  .pbody.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
-  .pbody.two section.big { margin-top: 14px; }
-}
